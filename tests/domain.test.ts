@@ -1,0 +1,298 @@
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import {
+  clockParts,
+  durationText,
+  lapStopwatch,
+  nextOccurrence,
+  pauseStopwatch,
+  pauseTimer,
+  resumeTimer,
+  stopwatchElapsed,
+  timerRemaining,
+} from '../src/utils/time';
+import { duplicateQR, matchingQR, validatePayload } from '../src/utils/qr';
+import { INITIAL_STOPWATCH, INITIAL_TIMER, type RepeatDay, type SavedQR } from '../src/types';
+import {
+  FACE_WASH_MODEL_VERSION,
+  FACE_WASH_DEFAULTS,
+  normalizeFaceWashConfig,
+  validateFaceWashConfig,
+  faceWashSessionConfig,
+  isFaceWashValidated,
+  UNTESTED_FACE_WASH,
+} from '../src/features/face-wash/config';
+import { assertDismissalAllowed } from '../src/features/face-wash/dismissal';
+import { createNoticeQueue } from '../src/services/notice-queue';
+const local = (year: number, month: number, day: number, hour: number, minute = 0) =>
+  new Date(year, month - 1, day, hour, minute).getTime();
+const alarm = (days: RepeatDay[] = []) => ({ hour: 7, minute: 0, repeatDays: days });
+
+test('Undo can only be claimed once and cannot run after dismissal', async () => {
+  const queue = createNoticeQueue();
+  let restores = 0;
+  const id = queue.show({
+    message: 'Alarm deleted',
+    action: {
+      label: 'Undo',
+      onPress: () => {
+        restores++;
+      },
+    },
+  });
+  const restore = queue.takeAction(id);
+  await restore?.();
+  assert.equal(queue.takeAction(id), undefined);
+  assert.equal(restores, 1);
+  const other = createNoticeQueue();
+  const expired = other.show({
+    message: 'Deleted',
+    action: {
+      label: 'Undo',
+      onPress: () => {
+        restores++;
+      },
+    },
+  });
+  other.dismiss(expired);
+  assert.equal(other.takeAction(expired), undefined);
+});
+test('queued deletion feedback retains Undo and stale timers cannot close the next notice', () => {
+  const queue = createNoticeQueue();
+  const first = queue.show({ message: 'Alarm updated' });
+  const second = queue.show({
+    message: 'Alarm deleted',
+    action: { label: 'Undo', onPress: () => {} },
+  });
+  assert.equal(queue.getSnapshot().current?.id, first);
+  queue.dismiss(first);
+  assert.equal(queue.getSnapshot().current?.message, 'Alarm updated'); // Retained during animation.
+  queue.finishExit(first);
+  queue.dismiss(first);
+  assert.equal(queue.getSnapshot().visible, true);
+  assert.equal(queue.getSnapshot().current?.id, second);
+  assert.equal(queue.getSnapshot().current?.duration, 8000);
+  assert.equal(queue.getSnapshot().current?.action?.label, 'Undo');
+});
+test('repeated handled errors do not flood the snackbar queue', () => {
+  const queue = createNoticeQueue();
+  const id = queue.show({ kind: 'error', message: 'Camera unavailable' });
+  assert.equal(queue.show({ kind: 'error', message: 'Camera unavailable' }), id);
+  queue.dismiss(id);
+  queue.finishExit(id);
+  assert.equal(queue.getSnapshot().current, null);
+});
+
+test('Face Wash defaults match the editable settings and reset payload', () => {
+  assert.deepEqual(FACE_WASH_DEFAULTS, {
+    requiredCycles: 3,
+    inferenceFps: 10,
+    touchThreshold: 0.42,
+    releaseThreshold: 0.65,
+    minNearFrames: 2,
+    cooldownMs: 600,
+    minConfidence: 0.65,
+  });
+  assert.doesNotThrow(() => validateFaceWashConfig({ ...FACE_WASH_DEFAULTS }));
+  assert.deepEqual(normalizeFaceWashConfig(null), FACE_WASH_DEFAULTS);
+});
+test('saved Face Wash values survive JSON storage and are passed to native session config', () => {
+  const saved = {
+    ...FACE_WASH_DEFAULTS,
+    requiredCycles: 5,
+    inferenceFps: 7,
+    touchThreshold: 0.37,
+    releaseThreshold: 0.73,
+    minNearFrames: 4,
+    cooldownMs: 900,
+  };
+  const restored = normalizeFaceWashConfig(JSON.parse(JSON.stringify(saved)));
+  assert.deepEqual(restored, saved);
+  assert.deepEqual(faceWashSessionConfig(restored, false), { ...saved, debug: false });
+  assert.notEqual(faceWashSessionConfig(restored, true), restored);
+});
+test('invalid persisted detection settings clamp to safe ranges and repair overlapping bands', () => {
+  const restored = normalizeFaceWashConfig({
+    requiredCycles: 100,
+    inferenceFps: -1,
+    touchThreshold: 0.8,
+    releaseThreshold: 0.1,
+    minNearFrames: 0,
+    cooldownMs: 999999,
+    minConfidence: NaN,
+  });
+  assert.deepEqual(restored, {
+    requiredCycles: 10,
+    inferenceFps: 5,
+    touchThreshold: 0.8,
+    releaseThreshold: 0.85,
+    minNearFrames: 2,
+    cooldownMs: 3000,
+    minConfidence: 0.65,
+  });
+  assert.doesNotThrow(() => validateFaceWashConfig(restored));
+});
+test('Face Wash settings reject out-of-range, non-finite and overlapping inputs on save', () => {
+  for (const patch of [
+    { inferenceFps: 30 },
+    { requiredCycles: 0 },
+    { requiredCycles: 2.5 },
+    { touchThreshold: 0.7, releaseThreshold: 0.65 },
+    { cooldownMs: 0 },
+    { releaseThreshold: Infinity },
+    { minNearFrames: 1 },
+  ])
+    assert.throws(() => validateFaceWashConfig({ ...FACE_WASH_DEFAULTS, ...patch }));
+});
+
+test('Face Wash requires successful testing of the current model', () => {
+  assert.equal(isFaceWashValidated(UNTESTED_FACE_WASH), false);
+  assert.equal(
+    isFaceWashValidated({
+      tested: true,
+      successful: false,
+      testedAt: 1,
+      modelVersion: FACE_WASH_MODEL_VERSION,
+    }),
+    false,
+  );
+  assert.equal(
+    isFaceWashValidated({ tested: true, successful: true, testedAt: 1, modelVersion: 'old' }),
+    false,
+  );
+  assert.equal(
+    isFaceWashValidated({
+      tested: true,
+      successful: true,
+      testedAt: 1,
+      modelVersion: FACE_WASH_MODEL_VERSION,
+    }),
+    true,
+  );
+});
+test('QR alone cannot permanently dismiss a Face Wash alarm', () => {
+  const alarm = { qrRequired: true, faceWashEnabled: true };
+  assert.throws(() => assertDismissalAllowed(alarm, 'qr', 'qr_required'));
+  assert.throws(() => assertDismissalAllowed(alarm, 'normal', 'face_wash_required'));
+  assert.throws(() => assertDismissalAllowed(alarm, 'face_wash', 'qr_required'));
+  assert.doesNotThrow(() => assertDismissalAllowed(alarm, 'face_wash', 'face_wash_required'));
+});
+test('emergency dismissal is available at every alarm stage', () => {
+  for (const stage of ['ringing', 'qr_required', 'face_wash_required'] as const)
+    assert.doesNotThrow(() =>
+      assertDismissalAllowed({ qrRequired: true, faceWashEnabled: true }, 'emergency', stage),
+    );
+});
+test('standard and QR-only dismissal paths are preserved', () => {
+  assert.doesNotThrow(() =>
+    assertDismissalAllowed({ qrRequired: false, faceWashEnabled: false }, 'normal', 'ringing'),
+  );
+  assert.doesNotThrow(() =>
+    assertDismissalAllowed({ qrRequired: true, faceWashEnabled: false }, 'qr', 'qr_required'),
+  );
+  assert.throws(() =>
+    assertDismissalAllowed({ qrRequired: true, faceWashEnabled: false }, 'normal', 'ringing'),
+  );
+});
+test('07:00 configured at 06:00 rings today', () =>
+  assert.equal(nextOccurrence(alarm(), local(2026, 10, 8, 6)), local(2026, 10, 8, 7)));
+test('07:00 configured at 08:00 rings tomorrow', () =>
+  assert.equal(nextOccurrence(alarm(), local(2026, 10, 8, 8)), local(2026, 10, 9, 7)));
+test('exact current time schedules the next day', () =>
+  assert.equal(nextOccurrence(alarm(), local(2026, 10, 8, 7)), local(2026, 10, 9, 7)));
+test('weekday alarm after Friday morning wraps to Monday', () =>
+  assert.equal(
+    nextOccurrence(alarm([1, 2, 3, 4, 5]), local(2026, 10, 9, 8)),
+    local(2026, 10, 12, 7),
+  ));
+test('Sunday with weekdays schedules Monday', () =>
+  assert.equal(
+    nextOccurrence(alarm([1, 2, 3, 4, 5]), local(2026, 10, 11, 6)),
+    local(2026, 10, 12, 7),
+  ));
+test('a weekly alarm wraps seven calendar days', () =>
+  assert.equal(nextOccurrence(alarm([4]), local(2026, 10, 8, 8)), local(2026, 10, 15, 7)));
+test('one-time alarm rolls into next year', () =>
+  assert.equal(nextOccurrence(alarm(), local(2026, 12, 31, 23)), local(2027, 1, 1, 7)));
+test('midnight occurrence', () =>
+  assert.equal(
+    nextOccurrence({ hour: 0, minute: 0, repeatDays: [] }, local(2026, 10, 8, 23, 59)),
+    local(2026, 10, 9, 0),
+  ));
+test('invalid time and repeat days are rejected', () => {
+  assert.throws(() => nextOccurrence({ hour: 24, minute: 0, repeatDays: [] }));
+  assert.throws(() => nextOccurrence({ hour: 7, minute: 60, repeatDays: [] }));
+  assert.throws(() => nextOccurrence({ hour: 7, minute: 0, repeatDays: [8 as RepeatDay] }));
+});
+test('DST transition retains local wall-clock hour', () => {
+  const previous = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  try {
+    const trigger = nextOccurrence(alarm(), local(2026, 3, 7, 8));
+    assert.equal(trigger, local(2026, 3, 8, 7));
+    assert.equal(trigger - local(2026, 3, 7, 7), 23 * 3600000);
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+});
+const codes: SavedQR[] = [
+  { id: 'bathroom', name: 'Bathroom', payloadHash: 'hash-a', createdAt: 1 },
+  { id: 'kitchen', name: 'Kitchen', payloadHash: 'hash-b', createdAt: 2 },
+];
+test('correct assigned QR matches', () =>
+  assert.equal(matchingQR('hash-a', ['bathroom'], codes)?.id, 'bathroom'));
+test('wrong hash never matches', () =>
+  assert.equal(matchingQR('wrong', ['bathroom'], codes), undefined));
+test('saved but unassigned QR cannot dismiss', () =>
+  assert.equal(matchingQR('hash-b', ['bathroom'], codes), undefined));
+test('any of multiple assigned QRs is accepted', () => {
+  assert.ok(matchingQR('hash-a', ['bathroom', 'kitchen'], codes));
+  assert.ok(matchingQR('hash-b', ['bathroom', 'kitchen'], codes));
+});
+test('duplicate QR payload is detected', () =>
+  assert.equal(duplicateQR('hash-a', codes)?.name, 'Bathroom'));
+test('deleted assignment cannot match', () =>
+  assert.equal(matchingQR('hash-a', ['bathroom'], []), undefined));
+test('empty and huge QR payloads are rejected', () => {
+  assert.throws(() => validatePayload(''));
+  assert.throws(() => validatePayload('a'.repeat(65537)));
+  assert.equal(validatePayload(' QR with whitespace '), ' QR with whitespace ');
+});
+test('timer remaining derives from target timestamp', () =>
+  assert.equal(timerRemaining({ ...INITIAL_TIMER, targetEnd: 6000 }, 4000), 2000));
+test('timer pause captures remaining time', () =>
+  assert.deepEqual(pauseTimer({ ...INITIAL_TIMER, targetEnd: 6000 }, 4000), {
+    ...INITIAL_TIMER,
+    targetEnd: null,
+    remaining: 2000,
+  }));
+test('paused timer does not drift', () =>
+  assert.equal(timerRemaining({ ...INITIAL_TIMER, remaining: 2000 }, 999999), 2000));
+test('timer resume uses remaining duration', () =>
+  assert.equal(resumeTimer({ ...INITIAL_TIMER, remaining: 2000 }, 9000).targetEnd, 11000));
+test('timer finishes at zero after backgrounding', () =>
+  assert.equal(timerRemaining({ ...INITIAL_TIMER, targetEnd: 6000 }, 900000), 0));
+test('stopwatch elapsed includes previous segments', () =>
+  assert.equal(stopwatchElapsed({ startedAt: 1000, accumulated: 2000, laps: [] }, 4000), 5000));
+test('stopwatch pause and resume retain elapsed time', () => {
+  const paused = pauseStopwatch({ ...INITIAL_STOPWATCH, startedAt: 1000 }, 4000);
+  assert.equal(stopwatchElapsed(paused, 9000), 3000);
+  assert.equal(stopwatchElapsed({ ...paused, startedAt: 10000 }, 12000), 5000);
+});
+test('stopwatch laps store cumulative elapsed', () => {
+  const state = lapStopwatch({ ...INITIAL_STOPWATCH, startedAt: 1000 }, 4000);
+  const second = lapStopwatch(state, 5000);
+  assert.deepEqual(second.laps, [3000, 4000]);
+  assert.equal(second.laps[1] - second.laps[0], 1000);
+});
+test('stopwatch reset clears laps and elapsed', () => {
+  assert.equal(stopwatchElapsed(INITIAL_STOPWATCH, 10000), 0);
+  assert.deepEqual(INITIAL_STOPWATCH.laps, []);
+});
+test('clock and elapsed formatting', () => {
+  assert.deepEqual(clockParts(0, 5), { time: '12:05', period: 'AM' });
+  assert.deepEqual(clockParts(13, 5, true), { time: '13:05', period: '' });
+  assert.equal(durationText(84380, true), '01:24.38');
+  assert.equal(durationText(3661000), '01:01:01');
+});

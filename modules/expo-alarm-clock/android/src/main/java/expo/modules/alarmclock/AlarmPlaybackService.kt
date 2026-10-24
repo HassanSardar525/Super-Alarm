@@ -1,0 +1,150 @@
+package expo.modules.alarmclock
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.os.Build
+import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.VibrationAttributes
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.util.Log
+
+class AlarmPlaybackService : Service() {
+  private var player: MediaPlayer? = null
+  private var vibrator: Vibrator? = null
+  private var focus: AudioFocusRequest? = null
+  private var playingId: String? = null
+  private val gainHandler = Handler(Looper.getMainLooper())
+  private val restoreGain = Runnable { setPlayerGain(1f) }
+  private lateinit var store: AlarmStore
+  override fun onCreate() { super.onCreate(); store = AlarmStore(this); createChannel(this) }
+  override fun onBind(intent: Intent?): IBinder? = null
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    val id = intent?.getStringExtra("alarmId")
+    if (intent?.action == FACE_WASH_GAIN) {
+      // A short renewable lease: a stalled or terminated JS process cannot leave audio quiet.
+      if (id == playingId && store.active().firstOrNull() == id) {
+        gainHandler.removeCallbacks(restoreGain)
+        val quiet = intent.getBooleanExtra("quiet", false)
+        setPlayerGain(if (quiet) 0.25f else 1f)
+        if (quiet) gainHandler.postDelayed(restoreGain, 12000)
+      }
+      // If the service was recreated, fall through to normal audio restoration/stop logic.
+      if (playingId != null) return START_STICKY
+    }
+    when (intent?.action) {
+      RING -> {
+        val config = id?.let { store.get(it) }
+        if (config != null) {
+          store.putRinging(config)
+          store.setActive((store.active() + config.id).distinct())
+          if (config.repeatDays.isNotEmpty()) {
+            try { AlarmScheduler(this).schedule(config.copy(triggerAt = config.next(), snoozed = false)) }
+            catch (error: Exception) { Log.e("SuperAlarm", "Next recurrence could not be scheduled", error) }
+          }
+          else { store.remove(config.id); store.markConsumed(config.id) }
+        }
+      }
+      STOP -> { if (id != null) { store.setActive(store.active().filter { it != id }); store.clearRinging(id) } }
+      SNOOZE -> {
+        val config = id?.let { store.ringing(it) }
+        if (config != null && config.snoozeEnabled) {
+          val minutes = intent.getIntExtra("minutes", config.snoozeMinutes)
+          require(minutes in 1..60)
+          AlarmScheduler(this).schedule(config.copy(triggerAt = System.currentTimeMillis() + minutes * 60000L, snoozed = true))
+          store.acknowledge(listOf(config.id))
+          store.setActive(store.active().filter { it != config.id }); store.clearRinging(config.id)
+        }
+      }
+    }
+    val active = store.active().firstOrNull()
+    if (active == null) { releaseAudio(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); changed(null); return START_NOT_STICKY }
+    val config = store.ringing(active)
+    if (config == null) { store.setActive(store.active().filter { it != active }); stopSelf(); return START_NOT_STICKY }
+    val notification = notification(this, config.id, config.label, "Tap to scan your assigned QR or open alarm controls.")
+    if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) else startForeground(NOTIFICATION_ID, notification)
+    if (playingId != active) { releaseAudio(); playingId = active; play(config) }
+    changed(active)
+    return START_STICKY
+  }
+  private fun changed(id: String?) { sendBroadcast(Intent(CHANGED).setPackage(packageName).putExtra("alarmId", id)) }
+  private fun play(config: AlarmConfig) {
+    val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+    val audioManager = getSystemService(AudioManager::class.java)
+    if (Build.VERSION.SDK_INT >= 26) {
+      focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes).setOnAudioFocusChangeListener { }.build()
+      audioManager.requestAudioFocus(focus!!)
+    }
+    try {
+      val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+      player = MediaPlayer().apply {
+        setAudioAttributes(attributes); setDataSource(this@AlarmPlaybackService, uri)
+        setWakeMode(this@AlarmPlaybackService, PowerManager.PARTIAL_WAKE_LOCK)
+        isLooping = true
+        setOnPreparedListener { it.start(); AlarmReceiver.releaseHandoff() }
+        setOnErrorListener { _, _, _ -> showFailure(this@AlarmPlaybackService, config.id, "Alarm sound is unavailable. Check your system alarm ringtone and volume."); true }
+        prepareAsync()
+      }
+    } catch (error: Exception) { Log.e("SuperAlarm", "Ringtone unavailable", error); showFailure(this, config.id, "Alarm sound is unavailable. Check the system alarm ringtone.") }
+    if (config.vibrate) {
+      vibrator = if (Build.VERSION.SDK_INT >= 31) getSystemService(VibratorManager::class.java).defaultVibrator else getSystemService(Vibrator::class.java)
+      if (Build.VERSION.SDK_INT >= 33) vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 400, 500, 1500), 0), VibrationAttributes.Builder().setUsage(VibrationAttributes.USAGE_ALARM).build())
+      else if (Build.VERSION.SDK_INT >= 26) { @Suppress("DEPRECATION") vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 400, 500, 1500), 0), attributes) }
+      else { @Suppress("DEPRECATION") vibrator?.vibrate(longArrayOf(0, 500, 400, 500, 1500), 0) }
+    }
+  }
+  private fun releaseAudio() {
+    gainHandler.removeCallbacks(restoreGain)
+    player?.release(); player = null; vibrator?.cancel(); vibrator = null; playingId = null
+    if (Build.VERSION.SDK_INT >= 26) focus?.let { getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }
+    focus = null
+  }
+  private fun setPlayerGain(gain: Float) {
+    try { player?.setVolume(gain, gain) }
+    catch (error: IllegalStateException) { Log.w("SuperAlarm", "Could not adjust challenge sound", error) }
+  }
+  override fun onDestroy() { releaseAudio(); AlarmReceiver.releaseHandoff(); super.onDestroy() }
+  companion object {
+    const val RING = "expo.modules.alarmclock.RING"
+    const val STOP = "expo.modules.alarmclock.STOP"
+    const val SNOOZE = "expo.modules.alarmclock.SNOOZE"
+    const val CHANGED = "expo.modules.alarmclock.CHANGED"
+    const val FACE_WASH_GAIN = "expo.modules.alarmclock.FACE_WASH_GAIN"
+    private const val CHANNEL = "super-alarm-ringing-v1"
+    private const val NOTIFICATION_ID = 7100
+    private fun createChannel(context: Context) {
+      if (Build.VERSION.SDK_INT >= 26) context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+        NotificationChannel(CHANNEL, "Ringing alarms", NotificationManager.IMPORTANCE_HIGH).apply {
+          description = "Alarm controls and timer completion"; setSound(null, null); enableVibration(false); lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        })
+    }
+    private fun notification(context: Context, id: String, title: String, text: String): Notification {
+      createChannel(context)
+      val screen = AlarmScheduler(context).screen(id)
+      val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL) else { @Suppress("DEPRECATION") Notification.Builder(context) }
+      builder.setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle(title).setContentText(text)
+        .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
+        .setOngoing(true).setContentIntent(screen)
+      if (Build.VERSION.SDK_INT < 34 || context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()) builder.setFullScreenIntent(screen, true)
+      if (Build.VERSION.SDK_INT < 26) { @Suppress("DEPRECATION") builder.setPriority(Notification.PRIORITY_MAX) }
+      return builder.build()
+    }
+    fun showFailure(context: Context, id: String, message: String) {
+      context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(context, id, "Super Alarm needs attention", message))
+    }
+  }
+}

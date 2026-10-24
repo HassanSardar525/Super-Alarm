@@ -1,0 +1,77 @@
+"""Exercise the app's actual SQL migrations against SQLite, without a phone."""
+import re
+import sqlite3
+import unittest
+from pathlib import Path
+
+class DatabaseTests(unittest.TestCase):
+    def setUp(self):
+        source = (Path(__file__).resolve().parent.parent / 'src/database/index.ts').read_text()
+        section = source.split('const migrations = [', 1)[1].split('];', 1)[0]
+        self.db = sqlite3.connect(':memory:')
+        self.db.execute('PRAGMA foreign_keys = ON')
+        for migration in re.findall(r'`(.*?)`', section, re.DOTALL):
+            self.db.executescript(migration)
+        repository = (Path(__file__).resolve().parent.parent / 'src/database/repositories.ts').read_text()
+        self.insert_alarm = re.search(r'`(INSERT INTO alarms[^`]+)`', repository).group(1)
+        self.db.execute(self.insert_alarm, ('alarm',7,0,'Morning',1,'[1,2,3,4,5]',1,1,5,1,0,0,0,3))
+        self.db.execute("INSERT INTO saved_qr VALUES ('bath','Bathroom','hash-a',0)")
+        self.db.execute("INSERT INTO alarm_qr VALUES ('alarm','bath')")
+
+    def tearDown(self):
+        self.db.close()
+
+    def test_duplicate_hash_rejected(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO saved_qr VALUES ('other','Duplicate','hash-a',0)")
+
+    def test_repository_upsert_keeps_created_at_and_updates_fields(self):
+        self.db.execute(self.insert_alarm, ('alarm',8,15,'Updated',0,'[]',0,0,10,0,999,1234,0,3))
+        self.assertEqual(self.db.execute("SELECT hour,minute,label,enabled,created_at,updated_at FROM alarms WHERE id='alarm'").fetchone(), (8,15,'Updated',0,0,1234))
+
+    def test_used_qr_cannot_be_deleted(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("DELETE FROM saved_qr WHERE id='bath'")
+
+    def test_alarm_deletion_cascades_assignments(self):
+        self.db.execute("DELETE FROM alarms WHERE id='alarm'")
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM alarm_qr').fetchone()[0], 0)
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM saved_qr').fetchone()[0], 1)
+
+    def test_missing_qr_reference_rejected(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO alarm_qr VALUES ('alarm','missing')")
+
+    def test_invalid_clock_time_rejected(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE alarms SET hour=24 WHERE id='alarm'")
+
+    def test_face_wash_defaults_and_update(self):
+        self.assertEqual(self.db.execute("SELECT face_wash_enabled,face_wash_required_cycles FROM alarms").fetchone(), (0,3))
+        self.db.execute("UPDATE alarms SET face_wash_enabled=1,face_wash_required_cycles=4 WHERE id='alarm'")
+        self.assertEqual(self.db.execute("SELECT face_wash_enabled,face_wash_required_cycles FROM alarms").fetchone(), (1,4))
+
+    def test_face_wash_requires_qr_and_valid_cycles(self):
+        for sql in ["UPDATE alarms SET qr_required=0,face_wash_enabled=1", "UPDATE alarms SET face_wash_required_cycles=0", "UPDATE alarms SET face_wash_required_cycles=11"]:
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.db.execute(sql)
+
+    def test_upgrade_preserves_existing_alarms_and_qr_assignments(self):
+        source = (Path(__file__).resolve().parent.parent / 'src/database/index.ts').read_text()
+        migrations = re.findall(r'`(.*?)`', source.split('const migrations = [', 1)[1].split('];', 1)[0], re.DOTALL)
+        old = sqlite3.connect(':memory:')
+        try:
+            for migration in migrations[:2]:
+                old.executescript(migration)
+            old.execute("INSERT INTO alarms VALUES ('old',6,30,'Existing',1,'[1]',1,1,5,1,123,456)")
+            old.execute("INSERT INTO saved_qr VALUES ('code','Bathroom','hash',123)")
+            old.execute("INSERT INTO alarm_qr VALUES ('old','code')")
+            for migration in migrations[2:]:
+                old.executescript(migration)
+            self.assertEqual(old.execute('SELECT id,hour,minute,label,enabled,face_wash_enabled,face_wash_required_cycles FROM alarms').fetchone(), ('old',6,30,'Existing',1,0,3))
+            self.assertEqual(old.execute('SELECT * FROM alarm_qr').fetchone(), ('old','code'))
+        finally:
+            old.close()
+
+if __name__ == '__main__':
+    unittest.main()

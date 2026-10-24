@@ -1,0 +1,46 @@
+package expo.modules.alarmclock
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Calendar
+
+data class AlarmConfig(
+  val id: String, val triggerAt: Long, val hour: Int, val minute: Int, val label: String,
+  val repeatDays: List<Int>, val vibrate: Boolean, val snoozeEnabled: Boolean,
+  val snoozeMinutes: Int, val kind: String, val revision: Long, val snoozed: Boolean = false
+) {
+  fun json(): JSONObject = JSONObject().put("id", id).put("triggerAt", triggerAt).put("hour", hour)
+    .put("minute", minute).put("label", label).put("repeatDays", JSONArray(repeatDays))
+    .put("vibrate", vibrate).put("snoozeEnabled", snoozeEnabled).put("snoozeMinutes", snoozeMinutes)
+    .put("kind", kind).put("revision", revision).put("snoozed", snoozed)
+
+  fun next(now: Long = System.currentTimeMillis()): Long {
+    for (offset in 0..7) {
+      val date = Calendar.getInstance().apply {
+        timeInMillis = now; add(Calendar.DAY_OF_YEAR, offset)
+        set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+      }
+      val day = date.get(Calendar.DAY_OF_WEEK) - 1
+      if (date.timeInMillis > now && (repeatDays.isEmpty() || day in repeatDays)) return date.timeInMillis
+    }
+    error("Unable to calculate alarm occurrence")
+  }
+
+  companion object {
+    fun fromJson(data: JSONObject): AlarmConfig {
+      val days = data.getJSONArray("repeatDays")
+      val config = AlarmConfig(data.getString("id"), data.getLong("triggerAt"), data.getInt("hour"),
+        data.getInt("minute"), data.getString("label"), (0 until days.length()).map { days.getInt(it) },
+        data.getBoolean("vibrate"), data.getBoolean("snoozeEnabled"), data.getInt("snoozeMinutes"),
+        data.getString("kind"), data.getLong("revision"), data.optBoolean("snoozed", false))
+      require(config.id.isNotBlank() && config.id.length <= 200) { "Invalid alarm ID" }
+      require(config.hour in 0..23 && config.minute in 0..59) { "Invalid alarm time" }
+      require(config.repeatDays.all { it in 0..6 }) { "Invalid repeat day" }
+      require(config.snoozeMinutes in 1..60) { "Invalid snooze duration" }
+      require(config.kind == "alarm" || config.kind == "timer") { "Invalid alarm kind" }
+      require(config.triggerAt > 0) { "Invalid trigger timestamp" }
+      return config
+    }
+  }
+}

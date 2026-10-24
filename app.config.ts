@@ -1,0 +1,54 @@
+import type { ExpoConfig } from 'expo/config';
+
+const config: ExpoConfig = {
+  name: 'Super Alarm',
+  slug: 'super-alarm',
+  owner: 'hassansardardev',
+  extra: { eas: { projectId: '1bad7aac-851f-4a1d-b6fb-08752c7610ab' } },
+  version: '1.0.0',
+  scheme: 'superalarm',
+  orientation: 'portrait',
+  userInterfaceStyle: 'automatic',
+  icon: './assets/icon.png',
+  android: {
+    package: 'com.superalarm.clock',
+    allowBackup: false,
+    permissions: ['android.permission.CAMERA'],
+    blockedPermissions: [
+      'android.permission.RECORD_AUDIO',
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.WRITE_EXTERNAL_STORAGE',
+      'android.permission.SYSTEM_ALERT_WINDOW',
+      ...(['production', 'preview'].includes(process.env.EAS_BUILD_PROFILE ?? '')
+        ? ['android.permission.INTERNET']
+        : []),
+    ],
+    adaptiveIcon: { foregroundImage: './assets/adaptive-icon.png', backgroundColor: '#121316' },
+  },
+  plugins: [
+    'expo-router',
+    'expo-sqlite',
+    'expo-font',
+    'expo-asset',
+    [
+      'expo-camera',
+      {
+        cameraPermission:
+          'Scan QR codes and detect face-washing motions on this device. Camera footage is never saved or uploaded.',
+        recordAudioAndroid: false,
+      },
+    ],
+    [
+      'expo-audio',
+      {
+        microphonePermission: false,
+        recordAudioAndroid: false,
+        enableBackgroundPlayback: false,
+        enableBackgroundRecording: false,
+      },
+    ],
+    './plugins/with-alarm-clock',
+  ],
+  experiments: { typedRoutes: true },
+};
+export default config;

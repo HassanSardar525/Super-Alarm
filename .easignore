@@ -1,0 +1,16 @@
+node_modules/
+.expo/
+dist/
+/android/
+/ios/
+*.log
+preview/
+preview-*.json
+/public/qa/
+.env*
+!.env.example
+expo-env.d.ts
+
+# Desktop prototypes and design references are not Android build inputs.
+/Face wash detection testing/
+/stitch_qr_alarm_app_ui/
