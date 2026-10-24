@@ -10,6 +10,8 @@ type AlarmRow = {
   vibrate: number;
   snooze_enabled: number;
   snooze_minutes: number;
+  ringtone_uri: string | null;
+  ringtone_name: string;
   qr_required: number;
   face_wash_enabled: number;
   face_wash_required_cycles: number;
@@ -34,6 +36,8 @@ export async function listAlarms(): Promise<Alarm[]> {
     vibrate: !!row.vibrate,
     snoozeEnabled: !!row.snooze_enabled,
     snoozeMinutes: row.snooze_minutes,
+    ringtoneUri: row.ringtone_uri,
+    ringtoneName: row.ringtone_name,
     qrRequired: !!row.qr_required,
     faceWashEnabled: !!row.face_wash_enabled,
     faceWashRequiredCycles: row.face_wash_required_cycles,
@@ -43,7 +47,8 @@ export async function listAlarms(): Promise<Alarm[]> {
   }));
 }
 export async function writeAlarm(alarm: Alarm) {
-  if (alarm.faceWashEnabled && !alarm.qrRequired) throw new Error('Face Wash requires a QR code.');
+  if (alarm.faceWashEnabled && !alarm.qrRequired)
+    throw new Error('Face Wash requires an assigned QR code or barcode.');
   if (
     !Number.isInteger(alarm.faceWashRequiredCycles) ||
     alarm.faceWashRequiredCycles < 1 ||
@@ -54,14 +59,14 @@ export async function writeAlarm(alarm: Alarm) {
   await transaction(connection, async (tx) => {
     if (alarm.qrRequired) {
       if (!alarm.qrIds.length)
-        throw new Error('Select at least one QR code to dismiss this alarm.');
+        throw new Error('Select at least one QR code or barcode to dismiss this alarm.');
       for (const id of alarm.qrIds) {
         if (!(await tx.getFirstAsync('SELECT id FROM saved_qr WHERE id = ?', id)))
-          throw new Error('A selected QR code no longer exists.');
+          throw new Error('A selected code no longer exists.');
       }
     }
     await tx.runAsync(
-      `INSERT INTO alarms (id,hour,minute,label,enabled,repeat_days_json,vibrate,snooze_enabled,snooze_minutes,qr_required,created_at,updated_at,face_wash_enabled,face_wash_required_cycles) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET hour=excluded.hour,minute=excluded.minute,label=excluded.label,enabled=excluded.enabled,repeat_days_json=excluded.repeat_days_json,vibrate=excluded.vibrate,snooze_enabled=excluded.snooze_enabled,snooze_minutes=excluded.snooze_minutes,qr_required=excluded.qr_required,updated_at=excluded.updated_at,face_wash_enabled=excluded.face_wash_enabled,face_wash_required_cycles=excluded.face_wash_required_cycles`,
+      `INSERT INTO alarms (id,hour,minute,label,enabled,repeat_days_json,vibrate,snooze_enabled,snooze_minutes,qr_required,created_at,updated_at,face_wash_enabled,face_wash_required_cycles,ringtone_uri,ringtone_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET hour=excluded.hour,minute=excluded.minute,label=excluded.label,enabled=excluded.enabled,repeat_days_json=excluded.repeat_days_json,vibrate=excluded.vibrate,snooze_enabled=excluded.snooze_enabled,snooze_minutes=excluded.snooze_minutes,qr_required=excluded.qr_required,updated_at=excluded.updated_at,face_wash_enabled=excluded.face_wash_enabled,face_wash_required_cycles=excluded.face_wash_required_cycles,ringtone_uri=excluded.ringtone_uri,ringtone_name=excluded.ringtone_name`,
       alarm.id,
       alarm.hour,
       alarm.minute,
@@ -76,6 +81,8 @@ export async function writeAlarm(alarm: Alarm) {
       alarm.updatedAt,
       +alarm.faceWashEnabled,
       alarm.faceWashRequiredCycles,
+      alarm.ringtoneUri ?? null,
+      alarm.ringtoneUri ? alarm.ringtoneName : 'System default',
     );
     await tx.runAsync('DELETE FROM alarm_qr WHERE alarm_id = ?', alarm.id);
     for (const id of alarm.qrIds)
@@ -87,16 +94,23 @@ export async function removeAlarm(id: string) {
 }
 export async function listQRs(): Promise<SavedQR[]> {
   return (await db()).getAllAsync<SavedQR>(
-    'SELECT id,name,payload_hash AS payloadHash,created_at AS createdAt FROM saved_qr ORDER BY created_at DESC',
+    'SELECT id,name,payload_hash AS payloadHash,format,created_at AS createdAt FROM saved_qr ORDER BY created_at DESC',
   );
 }
 export async function addQR(qr: SavedQR) {
   await (
     await db()
-  ).runAsync('INSERT INTO saved_qr VALUES (?,?,?,?)', qr.id, qr.name, qr.payloadHash, qr.createdAt);
+  ).runAsync(
+    'INSERT INTO saved_qr (id,name,payload_hash,created_at,format) VALUES (?,?,?,?,?)',
+    qr.id,
+    qr.name,
+    qr.payloadHash,
+    qr.createdAt,
+    qr.format,
+  );
 }
 export async function renameQR(id: string, name: string) {
-  if (!name.trim()) throw new Error('Enter a name for this QR.');
+  if (!name.trim()) throw new Error('Enter a name for this code.');
   await (await db()).runAsync('UPDATE saved_qr SET name = ? WHERE id = ?', name.trim(), id);
 }
 export async function removeQR(id: string) {
@@ -107,7 +121,9 @@ export async function removeQR(id: string) {
       id,
     );
     if (row?.count)
-      throw new Error('This QR is used by an alarm. Remove it from those alarms before deleting.');
+      throw new Error(
+        'This code is used by an alarm. Remove it from those alarms before deleting.',
+      );
     await tx.runAsync('DELETE FROM saved_qr WHERE id = ?', id);
   });
 }

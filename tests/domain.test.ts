@@ -11,8 +11,22 @@ import {
   stopwatchElapsed,
   timerRemaining,
 } from '../src/utils/time';
-import { duplicateQR, matchingQR, validatePayload } from '../src/utils/qr';
-import { INITIAL_STOPWATCH, INITIAL_TIMER, type RepeatDay, type SavedQR } from '../src/types';
+import {
+  duplicateQR,
+  matchingQR,
+  validatePayload,
+  SCANNABLE_CODE_TYPES,
+  isCodeFormat,
+} from '../src/utils/qr';
+import {
+  INITIAL_STOPWATCH,
+  INITIAL_TIMER,
+  type Alarm,
+  type RepeatDay,
+  type SavedQR,
+} from '../src/types';
+import { nativeConfig, timerConfig } from '../src/features/alarms/native-config';
+import { consumeFaceWashEnable, requestFaceWashEnable } from '../src/features/face-wash/editor';
 import {
   FACE_WASH_MODEL_VERSION,
   FACE_WASH_DEFAULTS,
@@ -237,9 +251,57 @@ test('DST transition retains local wall-clock hour', () => {
   }
 });
 const codes: SavedQR[] = [
-  { id: 'bathroom', name: 'Bathroom', payloadHash: 'hash-a', createdAt: 1 },
-  { id: 'kitchen', name: 'Kitchen', payloadHash: 'hash-b', createdAt: 2 },
+  { id: 'bathroom', name: 'Bathroom', payloadHash: 'hash-a', format: 'qr', createdAt: 1 },
+  { id: 'kitchen', name: 'Kitchen', payloadHash: 'hash-b', format: 'qr', createdAt: 2 },
 ];
+test('supported printed barcode formats use assignment checks and cross-format duplicates', () => {
+  for (const format of SCANNABLE_CODE_TYPES) {
+    assert.equal(isCodeFormat(format), true);
+    const barcode = { ...codes[0], id: 'tag', format };
+    assert.equal(matchingQR('hash-a', ['tag'], [barcode])?.id, 'tag');
+    assert.equal(matchingQR('hash-a', ['bathroom'], [barcode]), undefined);
+    assert.equal(matchingQR('wrong', ['tag'], [barcode]), undefined);
+    assert.equal(duplicateQR('hash-a', [barcode])?.id, 'tag');
+  }
+  assert.equal(isCodeFormat('nfc'), false);
+  assert.equal(isCodeFormat(''), false);
+  assert.notEqual(validatePayload('012345678905'), validatePayload('12345678905'));
+});
+test('native alarm and timer payloads preserve per-alarm sounds', () => {
+  const saved: Alarm = {
+    id: 'sound-test',
+    hour: 7,
+    minute: 0,
+    label: 'Morning',
+    enabled: true,
+    repeatDays: [1],
+    vibrate: true,
+    snoozeEnabled: true,
+    snoozeMinutes: 5,
+    ringtoneUri: 'content://media/internal/audio/media/42',
+    ringtoneName: 'Wake up',
+    qrRequired: true,
+    qrIds: ['bathroom'],
+    faceWashEnabled: true,
+    faceWashRequiredCycles: 3,
+    createdAt: 1,
+    updatedAt: 2,
+  };
+  const config = nativeConfig(saved, 12345);
+  assert.equal(config.ringtoneUri, saved.ringtoneUri);
+  assert.equal(config.triggerAt, 12345);
+  assert.equal(config.revision, 2);
+  assert.equal(config.kind, 'alarm');
+  assert.equal(nativeConfig({ ...saved, ringtoneUri: null }, 12345).ringtoneUri, null);
+  assert.equal(timerConfig(12345).ringtoneUri, null);
+});
+test('Face Wash enable return is scoped to one editor and consumed once', () => {
+  assert.equal(consumeFaceWashEnable('cancelled'), false);
+  requestFaceWashEnable('editor-a');
+  assert.equal(consumeFaceWashEnable('editor-b'), false);
+  assert.equal(consumeFaceWashEnable('editor-a'), true);
+  assert.equal(consumeFaceWashEnable('editor-a'), false);
+});
 test('correct assigned QR matches', () =>
   assert.equal(matchingQR('hash-a', ['bathroom'], codes)?.id, 'bathroom'));
 test('wrong hash never matches', () =>

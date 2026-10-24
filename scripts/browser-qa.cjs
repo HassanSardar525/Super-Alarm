@@ -62,9 +62,9 @@ let browser, page;
   await page.getByRole('button', { name: 'Get started', exact: true }).click();
   await page.getByRole('button', { name: 'Explore the app', exact: true }).click();
   await expect(page.getByText('No alarms yet', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Saved QR codes', exact: true }).click();
-  await expect(page.getByText('No saved QR codes', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Add QR code', exact: true }).first().click();
+  await page.getByRole('button', { name: 'QR & Barcodes', exact: true }).click();
+  await expect(page.getByText('No saved codes', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Add code', exact: true }).first().click();
   const allow = page.getByRole('button', { name: 'Allow camera', exact: true });
   if (await allow.isVisible()) await allow.click();
   await expect(page.getByText('QR detected', { exact: true })).toBeVisible({ timeout: 30000 });
@@ -74,7 +74,7 @@ let browser, page;
   await page.evaluate(() => {
     window.__cameraCode = 'kitchen';
   });
-  await page.getByRole('button', { name: 'Add QR code', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Add code', exact: true }).first().click();
   await expect(page.getByText('QR detected', { exact: true })).toBeVisible({ timeout: 30000 });
   await page.getByRole('textbox').fill('Kitchen');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -92,7 +92,7 @@ let browser, page;
   await expect(page.getByRole('button', { name: /^Edit Morning,/ })).toBeVisible();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Ring in 10s', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Scan QR to stop', exact: true })).toBeVisible({
+  await expect(page.getByRole('button', { name: 'Scan code to stop', exact: true })).toBeVisible({
     timeout: 15000,
   });
   await page.evaluate(() => {
@@ -100,8 +100,8 @@ let browser, page;
   });
   await page.waitForTimeout(1000);
   await page.screenshot({ path: 'preview/ringing-dark.png' });
-  await page.getByRole('button', { name: 'Scan QR to stop', exact: true }).click();
-  await expect(page.getByText('Wrong or unavailable QR', { exact: true })).toBeVisible({
+  await page.getByRole('button', { name: 'Scan code to stop', exact: true }).click();
+  await expect(page.getByText('Wrong or unavailable code', { exact: true })).toBeVisible({
     timeout: 30000,
   });
   await page.evaluate(() => {
@@ -110,7 +110,7 @@ let browser, page;
   await expect(page.getByRole('button', { name: /^Edit Morning,/ })).toBeVisible({
     timeout: 30000,
   });
-  await expect(page.getByText('QR REQUIRED', { exact: true })).not.toBeVisible();
+  await expect(page.getByText('SCAN REQUIRED', { exact: true })).not.toBeVisible();
   await page.getByRole('tab', { name: /Timer/ }).click();
   await page.screenshot({ path: 'preview/timer-dark.png' });
   await page.getByRole('button', { name: 'Start', exact: true }).click();

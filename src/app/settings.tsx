@@ -142,9 +142,12 @@ export default function Settings() {
         <Button
           mode="outlined"
           icon="camera-outline"
-          onPress={() => router.push('/face-wash/test')}
+          onPress={() => router.push({ pathname: '/face-wash/guide', params: { mode: 'test' } })}
         >
           {isFaceWashValidated(app.faceWashCapability) ? 'Test Again' : 'Test Detection'}
+        </Button>
+        <Button icon="book-open-outline" onPress={() => router.push('/face-wash/guide')}>
+          View Guide
         </Button>
       </Card>
       {__DEV__ && (
@@ -194,8 +197,8 @@ export default function Settings() {
           <Text variant="titleMedium">Private by design</Text>
         </View>
         <Text style={{ color: theme.colors.onSurfaceVariant, lineHeight: 23 }}>
-          Everything stays on your device. QR payloads are hashed with SHA-256; camera images are
-          never saved. No accounts, ads, analytics, or remote APIs.
+          Everything stays on your device. QR and barcode payloads are hashed with SHA-256; camera
+          images are never saved. No accounts, ads, analytics, or remote APIs.
         </Text>
         <Text style={{ fontSize: 12, color: theme.colors.onSurfaceVariant }}>
           Super Alarm · 1.0.0

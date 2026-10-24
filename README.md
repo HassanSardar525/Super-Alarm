@@ -1,5 +1,7 @@
 # Super Alarm
 
+Alarm customization now includes per-alarm Android ringtone selection, printed barcode tags alongside QR codes, and a Face Wash positioning guide before enabling. See [behavior, persistence, commands, and device checks](docs/ALARM_CUSTOMIZATION.md).
+
 An Android-first QR alarm clock built with Expo SDK 57, React Native 0.86, strict TypeScript, Expo Router and Material 3 (React Native Paper). The UI follows the supplied Google Stitch exports: charcoal surfaces, mint accents, rounded cards and large, light clock digits. Light, dark and system themes are supported. The original exports remain in `stitch_qr_alarm_app_ui/`.
 
 Optional **Face Wash Challenge** adds three on-device washing motions after a valid QR scan. A successful camera test is required before enabling it; test/retest from the alarm editor or Settings. During detection, native playback becomes quieter but remains audible, with a short native lease restoring full gain if JS stalls. This detects motion, not water. The Android native module requires a new development/standalone build and is unavailable in Expo Go. See [Face Wash architecture, tuning, failsafes and device checklist](docs/FACE_WASH_DETECTION.md). Native compilation and physical-device validation remain outstanding on this machine.

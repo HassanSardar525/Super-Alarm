@@ -15,7 +15,7 @@ import * as repository from '../database/repositories';
 import * as alarmService from '../services/alarm.service';
 import { nativeAlarm, timerConfig } from '../native/AlarmClockModule';
 import { nextOccurrence } from '../utils/time';
-import { duplicateQR, matchingQR } from '../utils/qr';
+import { duplicateQR, matchingQR, isCodeFormat, type CodeFormat } from '../utils/qr';
 import {
   FACE_WASH_MODEL_VERSION,
   FACE_WASH_DEFAULTS,
@@ -54,7 +54,7 @@ type Store = {
   refresh(): Promise<void>;
   saveAlarm(alarm: Alarm): Promise<void>;
   deleteAlarm(id: string): Promise<void>;
-  addQR(name: string, hash: string): Promise<void>;
+  addQR(name: string, hash: string, format?: CodeFormat): Promise<void>;
   renameQR(id: string, name: string): Promise<void>;
   deleteQR(id: string): Promise<void>;
   setTimer(state: TimerState): Promise<void>;
@@ -326,7 +326,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (id !== expectedId) throw new Error('The active alarm has changed.');
         const alarm = current.current.alarms.find((a) => a.id === id?.replace(/^test:/, ''));
         if (!id || !alarm || !matchingQR(hash, alarm.qrIds, await repository.listQRs()))
-          throw new Error('Scan a QR assigned to this alarm.');
+          throw new Error('Scan a QR code or barcode assigned to this alarm.');
         if (alarm.faceWashEnabled) {
           transition(id, 'face_wash_required');
           return 'face_wash_required';
@@ -373,34 +373,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           'Alarm restored',
         );
       }),
-    addQR: (name, hash) =>
+    addQR: (name, hash, format = 'qr') =>
       serial(async () => {
-        if (!name.trim()) throw new Error('Name your QR code first.');
+        if (!name.trim()) throw new Error('Name your code first.');
+        if (!isCodeFormat(format)) throw new Error('This code format is unsupported.');
         const duplicate = duplicateQR(hash, await repository.listQRs());
-        if (duplicate) throw new Error(`This QR is already saved as “${duplicate.name}”.`);
+        if (duplicate) throw new Error(`This code is already saved as “${duplicate.name}”.`);
         await repository.addQR({
           id: Crypto.randomUUID(),
           name: name.trim(),
           payloadHash: hash,
+          format,
           createdAt: Date.now(),
         });
         await refresh();
-        showNotice({ message: 'QR code saved', icon: 'qrcode-scan' });
+        showNotice({
+          message: 'Code saved',
+          icon: format === 'qr' ? 'qrcode-scan' : 'barcode-scan',
+        });
       }),
     renameQR: (id, name) =>
       serial(async () => {
         await repository.renameQR(id, name);
         await refresh();
-        showNotice({ message: 'QR code renamed', icon: 'pencil-outline' });
+        showNotice({ message: 'Code renamed', icon: 'pencil-outline' });
       }),
     deleteQR: (id) =>
       serial(async () => {
         const qr = (await repository.listQRs()).find((item) => item.id === id);
-        if (!qr) throw new Error('This QR code has already been deleted.');
+        if (!qr) throw new Error('This code has already been deleted.');
         await repository.removeQR(id);
         await refresh();
         offerUndo(
-          'QR code deleted',
+          'Code deleted',
           () =>
             serial(async () => {
               if (
@@ -408,11 +413,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   (item) => item.id === qr.id || item.payloadHash === qr.payloadHash,
                 )
               )
-                throw new Error('This QR code is already in your library.');
+                throw new Error('This code is already in your library.');
               await repository.addQR(qr);
               await refresh();
             }),
-          'QR code restored',
+          'Code restored',
         );
       }),
     setTimer: (state) =>

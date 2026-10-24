@@ -24,7 +24,7 @@ export default function DismissScanner() {
       if (completed.current) return;
       if (!alarm || !matchingQR(hash, alarm.qrIds, app.qrs))
         throw new Error(
-          `This code cannot stop this alarm. Scan ${names || 'an assigned QR code'}.`,
+          `This code cannot stop this alarm. Scan ${names || 'an assigned QR code or barcode'}.`,
         );
       if (!app.activeId) return;
       const stage = await app.verifyActiveQR(hash, app.activeId);
@@ -36,7 +36,7 @@ export default function DismissScanner() {
   return (
     <QRScanner
       locked
-      description={`Scan ${names || 'an assigned QR code'} ${alarm?.faceWashEnabled ? 'to start Face Wash Challenge' : 'to stop your alarm'}.`}
+      description={`Scan ${names || 'an assigned QR code or barcode'} ${alarm?.faceWashEnabled ? 'to start Face Wash Challenge' : 'to stop your alarm'}.`}
       onClose={() => router.replace('/alarm/ringing')}
       onDetected={detected}
     />

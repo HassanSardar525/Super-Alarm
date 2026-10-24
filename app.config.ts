@@ -34,7 +34,7 @@ const config: ExpoConfig = {
       'expo-camera',
       {
         cameraPermission:
-          'Scan QR codes and detect face-washing motions on this device. Camera footage is never saved or uploaded.',
+          'Scan QR codes and barcodes, and detect face-washing motions on this device. Camera footage is never saved or uploaded.',
         recordAudioAndroid: false,
       },
     ],

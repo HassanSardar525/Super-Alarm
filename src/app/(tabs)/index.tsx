@@ -23,7 +23,7 @@ export default function AlarmsScreen() {
       <Header title="Alarm">
         <IconButton
           icon="qrcode"
-          accessibilityLabel="Saved QR codes"
+          accessibilityLabel="QR & Barcodes"
           onPress={() => router.push('/qr')}
         />
         <IconButton
@@ -84,7 +84,7 @@ export default function AlarmsScreen() {
                       style={{ color: theme.colors.onSurfaceVariant, fontSize: 12, marginTop: 4 }}
                     >
                       {upcoming.alarm.label} ·{' '}
-                      {upcoming.alarm.qrRequired ? 'QR required' : 'Standard alarm'}
+                      {upcoming.alarm.qrRequired ? 'Scan required' : 'Standard alarm'}
                     </Text>
                   </View>
                 </View>

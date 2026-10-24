@@ -1,6 +1,7 @@
 package expo.modules.alarmclock
 
 import android.Manifest
+import android.app.Activity
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -8,10 +9,13 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.media.RingtoneManager
 import android.os.Build
 import android.provider.Settings
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.Promise
+import expo.modules.kotlin.functions.Queues
 import org.json.JSONObject
 
 class ExpoAlarmClockModule : Module() {
@@ -19,6 +23,7 @@ class ExpoAlarmClockModule : Module() {
   private val scheduler get() = AlarmScheduler(context)
   private var receiver: BroadcastReceiver? = null
   private var receiverContext: Context? = null
+  private var tonePicker: Promise? = null
   private fun settings(action: String) { context.startActivity(Intent(action, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
   private fun command(action: String, id: String, minutes: Int = 0) {
     // A UI call runs in the foreground, or an existing ringing service already exists.
@@ -39,7 +44,57 @@ class ExpoAlarmClockModule : Module() {
       if (Build.VERSION.SDK_INT >= 33) receiverContext!!.registerReceiver(receiver, IntentFilter(AlarmPlaybackService.CHANGED), Context.RECEIVER_NOT_EXPORTED)
       else { @Suppress("DEPRECATION") receiverContext!!.registerReceiver(receiver, IntentFilter(AlarmPlaybackService.CHANGED)) }
     }
-    OnDestroy { receiver?.let { receiverContext?.unregisterReceiver(it) }; receiver = null; receiverContext = null }
+    OnDestroy {
+      tonePicker?.resolve(null); tonePicker = null
+      receiver?.let { receiverContext?.unregisterReceiver(it) }; receiver = null; receiverContext = null
+    }
+    AsyncFunction("pickAlarmTone") { existingUri: String?, promise: Promise ->
+      if (tonePicker != null) {
+        promise.reject("ERR_TONE_PICKER_BUSY", "An alarm tone picker is already open.", null)
+      } else {
+        val activity = appContext.currentActivity
+        if (activity == null) promise.reject("ERR_TONE_PICKER", "Open the app to choose an alarm sound.", null)
+        else {
+          tonePicker = promise
+          try {
+            val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+              .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+              .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+              .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+              .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Alarm sound")
+              .putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI)
+              .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri?.let { Uri.parse(it) } ?: android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI)
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(intent, 7102)
+          } catch (error: Exception) {
+            tonePicker = null
+            promise.reject("ERR_TONE_PICKER", "The phone's alarm tone picker is unavailable.", error)
+          }
+        }
+      }
+    }.runOnQueue(Queues.MAIN)
+    OnActivityResult { _, result ->
+      if (result.requestCode == 7102) {
+        val promise = tonePicker
+        tonePicker = null
+        if (result.resultCode != Activity.RESULT_OK) promise?.resolve(null)
+        else {
+          val uri = if (Build.VERSION.SDK_INT >= 33) result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+            else { @Suppress("DEPRECATION") result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI) }
+          // Some OEM pickers can return Silent despite SHOW_SILENT=false. Never save it.
+          if (uri == null) promise?.resolve(null)
+          else {
+            try {
+              val isDefault = uri == android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI
+              val name = if (isDefault) "System default" else RingtoneManager.getRingtone(context, uri)?.getTitle(context) ?: "Alarm tone"
+              promise?.resolve(mapOf("uri" to if (isDefault) null else uri.toString(), "name" to name))
+            } catch (error: Exception) {
+              promise?.reject("ERR_TONE_PICKER", "This alarm sound could not be read. Choose another tone.", error)
+            }
+          }
+        }
+      }
+    }
     AsyncFunction("scheduleAlarm") { data: Map<String, Any?> -> scheduler.schedule(AlarmConfig.fromJson(JSONObject(data))) }
     AsyncFunction("cancelAlarm") { id: String -> scheduler.cancel(id) }
     AsyncFunction("setFaceWashQuiet") { id: String, quiet: Boolean -> faceWashGain(id, quiet) }

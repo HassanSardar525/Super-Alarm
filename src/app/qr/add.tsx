@@ -5,7 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { QRScanner } from '@/components/QRScanner';
 import { Screen, Header, Card, styles } from '@/components/common';
 import { useApp, reportError } from '@/store/AppProvider';
-import { duplicateQR } from '@/utils/qr';
+import { duplicateQR, codeFormatLabel, type CodeFormat } from '@/utils/qr';
 export default function AddQR() {
   const { editor } = useLocalSearchParams<{ editor?: string }>();
   const app = useApp(),
@@ -13,6 +13,7 @@ export default function AddQR() {
   const [hash, setHash] = useState<string | null>(null),
     [name, setName] = useState(''),
     [busy, setBusy] = useState(false);
+  const [format, setFormat] = useState<CodeFormat>('qr');
   const close = () => {
     if (editor === 'new') router.dismissTo('/alarm/new');
     else if (editor && app.alarms.some((alarm) => alarm.id === editor))
@@ -22,21 +23,23 @@ export default function AddQR() {
   if (!hash)
     return (
       <QRScanner
-        description="Scan a QR code from somewhere away from your bed."
+        description="Scan a QR code or barcode tag somewhere away from your bed. Keep the entire code in view."
         onClose={close}
-        onDetected={async (value) => {
+        onDetected={async (value, scannedFormat) => {
           const duplicate = duplicateQR(value, app.qrs);
-          if (duplicate) throw new Error(`This QR is already saved as “${duplicate.name}”.`);
+          if (duplicate) throw new Error(`This code is already saved as “${duplicate.name}”.`);
+          setFormat(scannedFormat);
           setHash(value);
         }}
       />
     );
   return (
     <Screen scroll>
-      <Header title="Save QR code" back onBack={close} />
+      <Header title="Save code" back onBack={close} />
       <View style={{ alignItems: 'center', marginVertical: 36 }}>
         <IconButton icon="check-circle-outline" size={64} iconColor={theme.colors.primary} />
-        <Text variant="headlineSmall">QR detected</Text>
+        <Text variant="headlineSmall">{format === 'qr' ? 'QR detected' : 'Barcode detected'}</Text>
+        <Text>{codeFormatLabel(format)}</Text>
         <Text style={{ marginTop: 8, color: theme.colors.onSurfaceVariant }}>
           Give this wake-up spot a name.
         </Text>
@@ -44,7 +47,7 @@ export default function AddQR() {
       <Card>
         <TextInput
           mode="outlined"
-          label="Name this QR"
+          label="Name this code"
           placeholder="Bathroom mirror"
           autoFocus
           value={name}
@@ -52,7 +55,7 @@ export default function AddQR() {
           maxLength={60}
         />
         <Text style={{ color: theme.colors.onSurfaceVariant, fontSize: 13 }}>
-          Only a SHA-256 hash is saved. No photo or QR content is stored.
+          Only a SHA-256 hash, name, and code format are saved. No photo or code content is stored.
         </Text>
         <View style={styles.row}>
           <Button
@@ -73,7 +76,7 @@ export default function AddQR() {
             onPress={() => {
               setBusy(true);
               void app
-                .addQR(name, hash)
+                .addQR(name, hash, format)
                 .then(close)
                 .catch(reportError)
                 .finally(() => setBusy(false));

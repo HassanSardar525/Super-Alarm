@@ -7,6 +7,7 @@ import { Screen, EmptyState, Header } from './common';
 import { hashPayload } from '../services/qr.service';
 import { failure, success } from '../services/feedback';
 import { messageOf } from '../store/AppProvider';
+import { SCANNABLE_CODE_TYPES, isCodeFormat, type CodeFormat } from '../utils/qr';
 
 export function QRScanner({
   onDetected,
@@ -14,7 +15,7 @@ export function QRScanner({
   description,
   locked = false,
 }: {
-  onDetected: (hash: string) => Promise<void>;
+  onDetected: (hash: string, format: CodeFormat) => Promise<void>;
   onClose: () => void;
   description: string;
   locked?: boolean;
@@ -50,12 +51,14 @@ export function QRScanner({
     return () => animation.stop();
   }, [line, focused, foreground, status]);
   const scan = useCallback(
-    async ({ data }: BarcodeScanningResult) => {
+    async ({ data, type }: BarcodeScanningResult) => {
       if (processing.current || !focused || !foreground) return;
+      if (!isCodeFormat(type)) return;
       processing.current = true;
       try {
         const hash = await hashPayload(data);
-        await onDetected(hash);
+        if (!mounted.current) return;
+        await onDetected(hash, type);
         if (mounted.current) {
           success();
           setStatus('success');
@@ -78,14 +81,14 @@ export function QRScanner({
   if (!permission)
     return (
       <Screen>
-        <Header title="Scan QR" back />
+        <Header title="Scan code" back />
         <EmptyState icon="camera-outline" title="Preparing camera" body="Checking camera access…" />
       </Screen>
     );
   if (!permission.granted)
     return (
       <Screen>
-        <Header title="Scan QR">
+        <Header title="Scan code">
           <IconButton
             icon="close"
             accessibilityLabel={locked ? 'Return to ringing alarm' : 'Close scanner'}
@@ -95,7 +98,7 @@ export function QRScanner({
         <EmptyState
           icon="camera-outline"
           title="Camera access"
-          body="Camera access is used only to scan QR codes. QR photos are never saved."
+          body="Camera access is used to scan QR codes and barcodes. Photos and code contents are never saved."
           action={permission.canAskAgain ? 'Allow camera' : 'Open settings'}
           onPress={() => {
             if (permission.canAskAgain) void requestPermission();
@@ -111,7 +114,7 @@ export function QRScanner({
           style={StyleSheet.absoluteFill}
           facing="back"
           enableTorch={torch}
-          barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+          barcodeScannerSettings={{ barcodeTypes: [...SCANNABLE_CODE_TYPES] }}
           onBarcodeScanned={
             status === 'scanning'
               ? (event) => {
@@ -141,7 +144,7 @@ export function QRScanner({
             onPress={onClose}
           />
           <Text style={{ flex: 1, textAlign: 'center', color: 'white', fontSize: 22 }}>
-            Scan QR
+            Scan code
           </Text>
           <IconButton
             icon={torch ? 'flash' : 'flash-off'}
@@ -202,10 +205,10 @@ export function QRScanner({
               }}
             >
               {status === 'success'
-                ? 'QR recognized ✓'
+                ? 'Code recognized ✓'
                 : status === 'error'
-                  ? 'Wrong or unavailable QR'
-                  : 'Align QR inside the frame'}
+                  ? 'Wrong or unavailable code'
+                  : 'Align QR or barcode inside the frame'}
             </Text>
             <Text style={{ color: '#c4c7c5', marginTop: 10, textAlign: 'center', lineHeight: 22 }}>
               {status === 'error' ? error : description}

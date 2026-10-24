@@ -9,6 +9,8 @@ export type Alarm = {
   vibrate: boolean;
   snoozeEnabled: boolean;
   snoozeMinutes: number;
+  ringtoneUri: string | null;
+  ringtoneName: string;
   qrRequired: boolean;
   qrIds: string[];
   faceWashEnabled: boolean;
@@ -16,7 +18,13 @@ export type Alarm = {
   createdAt: number;
   updatedAt: number;
 };
-export type SavedQR = { id: string; name: string; payloadHash: string; createdAt: number };
+export type SavedQR = {
+  id: string;
+  name: string;
+  payloadHash: string;
+  format: string;
+  createdAt: number;
+};
 export type AlarmQR = { alarmId: string; qrId: string };
 export type TimerState = {
   duration: number;

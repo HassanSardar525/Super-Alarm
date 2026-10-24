@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { Button, Text } from 'react-native-paper';
 import { FaceWashSession } from '@/components/FaceWashSession';
 import { Card, Header, Screen } from '@/components/common';
@@ -8,9 +8,11 @@ import { requestFaceWashEnable } from '@/features/face-wash/editor';
 
 export default function FaceWashTest() {
   const app = useApp();
-  const { editor } = useLocalSearchParams<{ editor?: string }>();
+  const { editor, prepared } = useLocalSearchParams<{ editor?: string; prepared?: string }>();
   const [successful, setSuccessful] = useState(false);
   const close = () => (router.canGoBack() ? router.back() : router.replace('/settings'));
+  if (prepared !== '1')
+    return <Redirect href={{ pathname: '/face-wash/guide', params: { editor, mode: 'test' } }} />;
   if (successful)
     return (
       <Screen scroll>

@@ -76,7 +76,7 @@ export function AlarmListItem({
           <Pill
             label={
               alarm.qrRequired
-                ? `QR required: ${selected.map((q) => q.name).join(', ')}${alarm.faceWashEnabled ? ' · Face Wash' : ''}`
+                ? `Scan required: ${selected.map((q) => q.name).join(', ')}${alarm.faceWashEnabled ? ' · Face Wash' : ''}`
                 : 'Standard alarm'
             }
             icon={alarm.qrRequired ? 'qrcode-scan' : 'bell-outline'}

@@ -11,6 +11,9 @@ const migrations = [
    ALTER TABLE alarms ADD COLUMN face_wash_required_cycles INTEGER NOT NULL DEFAULT 3 CHECK(face_wash_required_cycles BETWEEN 1 AND 10);
    CREATE TRIGGER alarms_face_wash_insert BEFORE INSERT ON alarms WHEN NEW.face_wash_enabled = 1 AND NEW.qr_required = 0 BEGIN SELECT RAISE(ABORT, 'Face Wash requires QR'); END;
    CREATE TRIGGER alarms_face_wash_update BEFORE UPDATE ON alarms WHEN NEW.face_wash_enabled = 1 AND NEW.qr_required = 0 BEGIN SELECT RAISE(ABORT, 'Face Wash requires QR'); END;`,
+  `ALTER TABLE alarms ADD COLUMN ringtone_uri TEXT;
+   ALTER TABLE alarms ADD COLUMN ringtone_name TEXT NOT NULL DEFAULT 'System default';
+   ALTER TABLE saved_qr ADD COLUMN format TEXT NOT NULL DEFAULT 'qr';`,
 ];
 export function db() {
   database ??= (async () => {

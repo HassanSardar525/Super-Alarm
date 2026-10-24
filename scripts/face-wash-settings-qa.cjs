@@ -87,6 +87,8 @@ const server = http.createServer((req, res) => {
     await page.reload();
     await check(changed);
     await page.getByRole('button', { name: 'Test Detection', exact: true }).click();
+    await expect(page.getByText('Face Wash Guide', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Test Detection', exact: true }).click();
     await expect(page.getByText('Try 4 washing motions', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await check(changed);
@@ -104,6 +106,8 @@ const server = http.createServer((req, res) => {
     await check(values);
     await page.reload();
     await check(values);
+    await page.getByRole('button', { name: 'Test Detection', exact: true }).click();
+    await expect(page.getByText('Face Wash Guide', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Test Detection', exact: true }).click();
     await expect(
       page.getByText(/^(Face Wash Detection Unavailable|Camera Access Required)$/),

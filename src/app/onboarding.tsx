@@ -37,9 +37,9 @@ export default function Onboarding() {
         <Text style={{ fontSize: 17, lineHeight: 27, color: theme.colors.onSurfaceVariant }}>
           {step
             ? isPreview
-              ? 'You’re using the Expo Go preview. Explore the app, save real QR codes, and test alarms while the app is open. An Android build is required for locked-screen and background alarms.'
+              ? 'You’re using the Expo Go preview. Explore the app, save QR codes or barcodes, and test alarms while the app is open. An Android build is required for locked-screen and background alarms.'
               : 'Allow precise alarms, notifications, and full-screen access so your alarm can ring when your phone is locked.'
-            : 'Save a QR code somewhere away from your bed. When your alarm rings, get up and scan it to start your day.'}
+            : 'Save a QR code or barcode somewhere away from your bed. When your alarm rings, get up and scan it to start your day.'}
         </Text>
       </View>
       <View style={{ padding: 32, gap: 18 }}>

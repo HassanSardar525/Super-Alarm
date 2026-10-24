@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import {
   Button,
   Checkbox,
@@ -8,6 +8,7 @@ import {
   Switch,
   Text,
   TextInput,
+  TouchableRipple,
   useTheme,
 } from 'react-native-paper';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
@@ -16,7 +17,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { Camera } from 'expo-camera';
 import { isFaceWashValidated } from '../features/face-wash/config';
 import { consumeFaceWashEnable } from '../features/face-wash/editor';
-import { nativeFaceWash } from '../native/FaceWashModule';
+import { nativeAlarm } from '../native/AlarmClockModule';
 import { getCalendars } from 'expo-localization';
 import { useApp, reportError } from '../store/AppProvider';
 import { Screen, Header, Card, ClockDisplay, DaySelector, Pill, styles } from './common';
@@ -42,6 +43,8 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
         vibrate: true,
         snoozeEnabled: true,
         snoozeMinutes: 5,
+        ringtoneUri: null,
+        ringtoneName: 'System default',
         qrRequired: true,
         qrIds: [],
         faceWashEnabled: false,
@@ -54,40 +57,49 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
     pendingQRDrafts.delete(draftKey);
   }, [draftKey]);
   const [busy, setBusy] = useState(false);
+  const [pickingTone, setPickingTone] = useState(false);
+  const canPickTone = typeof nativeAlarm?.pickAlarmTone === 'function';
   const change = (patch: Partial<Alarm>) => setDraft((a) => ({ ...a, ...patch }));
   useFocusEffect(
     useCallback(() => {
+      let focused = true;
+      pendingQRDrafts.delete(draftKey);
       if (consumeFaceWashEnable(draftKey) && isFaceWashValidated(app.faceWashCapability)) {
-        setDraft((value) => ({ ...value, qrRequired: true, faceWashEnabled: true }));
-        pendingQRDrafts.delete(draftKey);
+        void Camera.getCameraPermissionsAsync()
+          .then((permission) => {
+            if (focused && permission.granted)
+              setDraft((value) => ({ ...value, qrRequired: true, faceWashEnabled: true }));
+          })
+          .catch(reportError);
       }
+      return () => {
+        focused = false;
+      };
     }, [draftKey, app.faceWashCapability]),
   );
   const startFaceWashTest = () => {
     pendingQRDrafts.set(draftKey, draft);
-    router.push({ pathname: '/face-wash/test', params: { editor: draftKey } });
+    router.push({ pathname: '/face-wash/guide', params: { editor: draftKey, mode: 'test' } });
   };
-  const toggleFaceWash = async (enabled: boolean) => {
+  const toggleFaceWash = (enabled: boolean) => {
     if (!enabled) {
       change({ faceWashEnabled: false });
       return;
     }
-    if (
-      nativeFaceWash &&
-      isFaceWashValidated(app.faceWashCapability) &&
-      (await Camera.getCameraPermissionsAsync()).granted
-    ) {
-      change({ faceWashEnabled: true });
-      return;
+    pendingQRDrafts.set(draftKey, draft);
+    router.push({ pathname: '/face-wash/guide', params: { editor: draftKey, mode: 'enable' } });
+  };
+  const pickTone = async () => {
+    if (!canPickTone || !nativeAlarm || pickingTone) return;
+    setPickingTone(true);
+    try {
+      const tone = await nativeAlarm.pickAlarmTone(draft.ringtoneUri);
+      if (tone) change({ ringtoneUri: tone.uri, ringtoneName: tone.name });
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setPickingTone(false);
     }
-    Alert.alert(
-      'Test Face Wash Detection',
-      "Before using this to dismiss alarms, let's make sure it works correctly on your phone. The camera will detect your face and hand movement. No video is saved or uploaded.",
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Test Detection', onPress: startFaceWashTest },
-      ],
-    );
   };
   const setDays = (days: RepeatDay[]) => {
     tap();
@@ -206,10 +218,10 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
                 iconColor={theme.colors.primary}
                 style={{ margin: 0 }}
               />
-              <Text variant="titleMedium">QR to dismiss</Text>
+              <Text variant="titleMedium">Scan to dismiss</Text>
             </View>
             <Switch
-              accessibilityLabel="Require QR to dismiss"
+              accessibilityLabel="Require QR or barcode to dismiss"
               value={draft.qrRequired}
               onValueChange={(qrRequired) =>
                 change({ qrRequired, ...(!qrRequired ? { faceWashEnabled: false } : {}) })
@@ -224,10 +236,12 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
                   : 'Scan any selected code to stop the alarm.'}
               </Text>
               {app.qrs.map((qr) => (
-                <Checkbox.Item
+                <TouchableRipple
                   key={qr.id}
-                  label={qr.name}
-                  status={draft.qrIds.includes(qr.id) ? 'checked' : 'unchecked'}
+                  accessibilityLabel={qr.name}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: draft.qrIds.includes(qr.id) }}
+                  aria-checked={draft.qrIds.includes(qr.id)}
                   onPress={() => {
                     tap();
                     change({
@@ -236,8 +250,22 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
                         : [...draft.qrIds, qr.id],
                     });
                   }}
-                  style={{ paddingHorizontal: 0 }}
-                />
+                  style={{ paddingVertical: 8 }}
+                >
+                  <View style={[styles.row, { justifyContent: 'space-between' }]}>
+                    <Text style={{ flex: 1 }}>{qr.name}</Text>
+                    <View
+                      pointerEvents="none"
+                      accessibilityElementsHidden
+                      importantForAccessibility="no-hide-descendants"
+                      aria-hidden
+                    >
+                      <Checkbox.Android
+                        status={draft.qrIds.includes(qr.id) ? 'checked' : 'unchecked'}
+                      />
+                    </View>
+                  </View>
+                </TouchableRipple>
               ))}
               <Button
                 icon="plus"
@@ -247,7 +275,7 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
                   router.push({ pathname: '/qr/add', params: { editor: draftKey } });
                 }}
               >
-                {app.qrs.length ? 'Add another QR code' : 'Save your first QR code'}
+                {app.qrs.length ? 'Add QR or barcode' : 'Save your first code'}
               </Button>
             </>
           )}
@@ -263,13 +291,14 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
               value={draft.faceWashEnabled}
               disabled={!draft.qrRequired || busy}
               onValueChange={(enabled) => {
-                void toggleFaceWash(enabled).catch(reportError);
+                toggleFaceWash(enabled);
               }}
             />
           </View>
           <Text style={{ color: theme.colors.onSurfaceVariant, lineHeight: 22 }}>
-            After scanning your QR, perform a few face-washing motions in front of the camera.
-            {!draft.qrRequired ? ' Turn on QR to dismiss first.' : ''}
+            After scanning your assigned QR or barcode, perform a few face-washing motions in front
+            of the camera.
+            {!draft.qrRequired ? ' Turn on Scan to dismiss first.' : ''}
           </Text>
           <Text>
             {isFaceWashValidated(app.faceWashCapability)
@@ -283,12 +312,25 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
         <Divider />
         <View style={[styles.row, { padding: 20 }]}>
           <IconButton icon="music-note" style={{ margin: 0 }} />
-          <View>
+          <View style={{ flex: 1 }}>
             <Text>Alarm sound</Text>
             <Text style={{ fontSize: 13, color: theme.colors.primary, marginTop: 4 }}>
-              System default alarm · preview chime in Expo Go
+              {draft.ringtoneName}
             </Text>
+            {!canPickTone && (
+              <Text style={{ fontSize: 12, marginTop: 6, color: theme.colors.onSurfaceVariant }}>
+                Choose phone alarm tones in the Android app. Expo Go, web, and iOS use the preview
+                chime.
+              </Text>
+            )}
           </View>
+          <Button
+            disabled={!canPickTone || busy || pickingTone}
+            loading={pickingTone}
+            onPress={() => void pickTone()}
+          >
+            Change
+          </Button>
         </View>
         <Divider />
         <View style={[styles.row, { padding: 20 }]}>
@@ -354,7 +396,7 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
         </Button>
       )}
       <Text style={{ textAlign: 'center', color: theme.colors.onSurfaceVariant, fontSize: 12 }}>
-        Your alarms and QR codes stay on this device.
+        Your alarms and saved codes stay on this device.
       </Text>
     </Screen>
   );

@@ -156,9 +156,12 @@ export default function FaceWashSettings() {
         mode="contained"
         icon="camera-outline"
         disabled={saving}
-        onPress={() => router.push('/face-wash/test')}
+        onPress={() => router.push({ pathname: '/face-wash/guide', params: { mode: 'test' } })}
       >
         {isFaceWashValidated(app.faceWashCapability) ? 'Test Again' : 'Test Detection'}
+      </Button>
+      <Button icon="book-open-outline" onPress={() => router.push('/face-wash/guide')}>
+        View Guide
       </Button>
       <Text style={{ color: theme.colors.onSurfaceVariant, fontSize: 12, lineHeight: 20 }}>
         Detection checks motion, not water. Camera footage stays on your phone and is never saved or

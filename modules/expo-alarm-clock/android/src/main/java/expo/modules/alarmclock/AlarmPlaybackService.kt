@@ -12,6 +12,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.Handler
@@ -29,6 +30,8 @@ class AlarmPlaybackService : Service() {
   private var focus: AudioFocusRequest? = null
   private var playingId: String? = null
   private val gainHandler = Handler(Looper.getMainLooper())
+  private val soundHandler = Handler(Looper.getMainLooper())
+  private var playerGain = 1f
   private val restoreGain = Runnable { setPlayerGain(1f) }
   private lateinit var store: AlarmStore
   override fun onCreate() { super.onCreate(); store = AlarmStore(this); createChannel(this) }
@@ -75,7 +78,7 @@ class AlarmPlaybackService : Service() {
     if (active == null) { releaseAudio(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); changed(null); return START_NOT_STICKY }
     val config = store.ringing(active)
     if (config == null) { store.setActive(store.active().filter { it != active }); stopSelf(); return START_NOT_STICKY }
-    val notification = notification(this, config.id, config.label, "Tap to scan your assigned QR or open alarm controls.")
+    val notification = notification(this, config.id, config.label, "Tap to scan your assigned QR or barcode, or open alarm controls.")
     if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) else startForeground(NOTIFICATION_ID, notification)
     if (playingId != active) { releaseAudio(); playingId = active; play(config) }
     changed(active)
@@ -89,17 +92,12 @@ class AlarmPlaybackService : Service() {
       focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes).setOnAudioFocusChangeListener { }.build()
       audioManager.requestAudioFocus(focus!!)
     }
-    try {
-      val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-      player = MediaPlayer().apply {
-        setAudioAttributes(attributes); setDataSource(this@AlarmPlaybackService, uri)
-        setWakeMode(this@AlarmPlaybackService, PowerManager.PARTIAL_WAKE_LOCK)
-        isLooping = true
-        setOnPreparedListener { it.start(); AlarmReceiver.releaseHandoff() }
-        setOnErrorListener { _, _, _ -> showFailure(this@AlarmPlaybackService, config.id, "Alarm sound is unavailable. Check your system alarm ringtone and volume."); true }
-        prepareAsync()
-      }
-    } catch (error: Exception) { Log.e("SuperAlarm", "Ringtone unavailable", error); showFailure(this, config.id, "Alarm sound is unavailable. Check the system alarm ringtone.") }
+    val sources = listOfNotNull(
+      config.ringtoneUri?.let { Uri.parse(it) },
+      RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+      Uri.parse("android.resource://$packageName/${R.raw.super_alarm_fallback}")
+    ).distinct()
+    startSound(config.id, sources, attributes)
     if (config.vibrate) {
       vibrator = if (Build.VERSION.SDK_INT >= 31) getSystemService(VibratorManager::class.java).defaultVibrator else getSystemService(Vibrator::class.java)
       if (Build.VERSION.SDK_INT >= 33) vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 400, 500, 1500), 0), VibrationAttributes.Builder().setUsage(VibrationAttributes.USAGE_ALARM).build())
@@ -107,13 +105,61 @@ class AlarmPlaybackService : Service() {
       else { @Suppress("DEPRECATION") vibrator?.vibrate(longArrayOf(0, 500, 400, 500, 1500), 0) }
     }
   }
+  private fun startSound(id: String, sources: List<Uri>, attributes: AudioAttributes, index: Int = 0) {
+    if (playingId != id) return
+    if (index >= sources.size) {
+      AlarmReceiver.releaseHandoff()
+      showFailure(this, id, "Alarm audio could not start. Check your alarm volume and selected sound.")
+      return
+    }
+    val candidate = try { MediaPlayer() }
+    catch (error: Exception) {
+      Log.e("SuperAlarm", "Audio player unavailable", error)
+      AlarmReceiver.releaseHandoff()
+      showFailure(this, id, "Alarm audio could not start. Check your phone's audio settings.")
+      return
+    }
+    player = candidate
+    val next = Runnable {
+      if (player === candidate && playingId == id) {
+        soundHandler.removeCallbacksAndMessages(null)
+        player = null
+        candidate.release()
+        startSound(id, sources, attributes, index + 1)
+      }
+    }
+    try {
+      candidate.setAudioAttributes(attributes)
+      candidate.setDataSource(this, sources[index])
+      candidate.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK)
+      candidate.isLooping = true
+      candidate.setVolume(playerGain, playerGain)
+      candidate.setOnPreparedListener {
+        if (player === it && playingId == id) {
+          soundHandler.removeCallbacks(next)
+          try { it.start(); AlarmReceiver.releaseHandoff() }
+          catch (error: Exception) { next.run() }
+        }
+      }
+      candidate.setOnErrorListener { _, _, _ -> next.run(); true }
+      // A broken provider must not leave an alarm preparing forever.
+      soundHandler.postDelayed(next, 10000)
+      candidate.prepareAsync()
+    } catch (error: Exception) {
+      Log.w("SuperAlarm", "Trying the next alarm sound", error)
+      next.run()
+    }
+  }
   private fun releaseAudio() {
+    soundHandler.removeCallbacksAndMessages(null)
     gainHandler.removeCallbacks(restoreGain)
+    playerGain = 1f
     player?.release(); player = null; vibrator?.cancel(); vibrator = null; playingId = null
     if (Build.VERSION.SDK_INT >= 26) focus?.let { getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }
     focus = null
   }
   private fun setPlayerGain(gain: Float) {
+    playerGain = gain
     try { player?.setVolume(gain, gain) }
     catch (error: IllegalStateException) { Log.w("SuperAlarm", "Could not adjust challenge sound", error) }
   }

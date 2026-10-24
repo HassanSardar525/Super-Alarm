@@ -69,7 +69,7 @@ export default function Ringing() {
         {!!alarm?.qrRequired && (
           <>
             <View style={{ marginTop: 28 }}>
-              <Pill label="QR REQUIRED" />
+              <Pill label="SCAN REQUIRED" />
             </View>
             <Text
               style={{ textAlign: 'center', color: theme.colors.onSurfaceVariant, lineHeight: 24 }}
@@ -98,8 +98,8 @@ export default function Ringing() {
             ? 'Continue Face Wash Challenge'
             : alarm?.qrRequired
               ? alarm.faceWashEnabled
-                ? 'Scan QR to continue'
-                : 'Scan QR to stop'
+                ? 'Scan code to continue'
+                : 'Scan code to stop'
               : timer
                 ? 'Stop timer'
                 : 'Dismiss alarm'}

@@ -94,7 +94,9 @@ const server = http.createServer((req, res) => {
     const createAlarm = async (qr = false) => {
       await page.getByRole('button', { name: 'Create alarm', exact: true }).first().click();
       if (!qr)
-        await page.getByRole('switch', { name: 'Require QR to dismiss', exact: true }).click();
+        await page
+          .getByRole('switch', { name: 'Require QR or barcode to dismiss', exact: true })
+          .click();
       else await page.getByRole('checkbox', { name: 'Bathroom', exact: true }).click();
       await page.getByRole('button', { name: 'Save alarm', exact: true }).click();
       await notice('Alarm created');
@@ -139,26 +141,26 @@ const server = http.createServer((req, res) => {
     await expect(toast).not.toBeVisible({ timeout: 10000 }); // No Undo after expiry.
     await page.reload();
     await expect(page.getByText('No alarms yet', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Saved QR codes', exact: true }).click();
-    await page.getByRole('button', { name: 'Add QR code', exact: true }).first().click();
+    await page.getByRole('button', { name: 'QR & Barcodes', exact: true }).click();
+    await page.getByRole('button', { name: 'Add code', exact: true }).first().click();
     const allow = page.getByRole('button', { name: 'Allow camera', exact: true });
     if (await allow.isVisible()) await allow.click();
     await expect(page.getByText('QR detected', { exact: true })).toBeVisible({ timeout: 30000 });
     await page.getByRole('textbox').fill('Bathroom');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await notice('QR code saved');
+    await notice('Code saved');
     await dismiss();
     await page.getByRole('button', { name: 'Options for Bathroom', exact: true }).click();
     await page.getByRole('menuitem', { name: /Rename/ }).click();
     await page.getByRole('textbox').last().fill('Sink');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await notice('QR code renamed');
+    await notice('Code renamed');
     await dismiss();
     await page.getByRole('button', { name: 'Options for Sink', exact: true }).click();
     await page.getByRole('menuitem', { name: /Delete/ }).click();
-    await notice('QR code deleted');
+    await notice('Code deleted');
     await toast.getByRole('button', { name: 'Undo', exact: true }).click();
-    await notice('QR code restored');
+    await notice('Code restored');
     await dismiss();
     await expect(page.getByText('Sink', { exact: true })).toBeVisible();
     await page.reload();
