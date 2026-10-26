@@ -35,12 +35,14 @@ class AlarmScheduler(private val context: Context) {
     try { manager.setAlarmClock(AlarmManager.AlarmClockInfo(config.triggerAt, screen(config.id)), trigger(config)) }
     catch (error: Exception) { if (previous != null) store.put(previous) else store.remove(config.id); throw error }
   }
-  fun cancel(id: String) {
+  fun cancel(id: String) = synchronized(AlarmTests.lock) {
     store.get(id)?.let { manager.cancel(trigger(it)) }
     store.remove(id)
     if (id in store.active()) {
       store.setActive(store.active().filter { it != id })
-      context.startService(Intent(context, AlarmPlaybackService::class.java).setAction(AlarmPlaybackService.STOP).putExtra("alarmId", id))
+      store.clearRinging(id)
+      FaceWashAttempts(context).current()
+      FaceWashAttempts(context).notifyPlayback()
     }
   }
   fun reconcile(configs: List<AlarmConfig>) {
@@ -49,13 +51,19 @@ class AlarmScheduler(private val context: Context) {
     for (config in configs) {
       val existing = store.get(config.id)
       if (config.id in store.consumed() && config.repeatDays.isEmpty()) continue
-      if (existing?.revision == config.revision) continue // Preserve native recurrence or snooze timestamps.
+      if (existing?.revision == config.revision) {
+        // Upgrade newly added playback metadata while preserving native snooze/recurrence times.
+        if (existing.gradualVolume != config.gradualVolume || existing.faceWashEnabled != config.faceWashEnabled)
+          store.put(existing.copy(gradualVolume = config.gradualVolume, faceWashEnabled = config.faceWashEnabled))
+        continue
+      }
       schedule(config)
     }
   }
   fun restore(timeChanged: Boolean) {
     // Diagnostic tests never survive reboot/update or clock changes.
     AlarmTests(context).cleanup(discardAll = true)
+    FaceWashAttempts(context).discard()
     for (config in store.all()) {
       if (config.isTest) {
         // A clock change must not turn an expired/past test into tomorrow's alarm.

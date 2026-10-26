@@ -27,6 +27,11 @@ import {
   type FaceWashCapability,
   type AlarmDismissStage,
 } from '../features/face-wash/config';
+import {
+  sameWashAttempt,
+  requireWashAttempt,
+  type FaceWashAttempt,
+} from '../features/face-wash/attempt';
 import { assertDismissalAllowed } from '../features/face-wash/dismissal';
 import {
   ALARM_TEST_KEY,
@@ -63,6 +68,10 @@ type Store = {
   activeAlarm: Alarm | undefined;
   activeCodes: SavedQR[];
   activeFaceWashConfig: FaceWashConfig;
+  activeWashAttempt: FaceWashAttempt | null;
+  activeOccurrence: string | null;
+  completeWash(expected: FaceWashAttempt): Promise<void>;
+  abortWash(expected: FaceWashAttempt): Promise<void>;
   testSession: AlarmTestSession | null;
   isActiveTest: boolean;
   stopTest(expectedId: string): Promise<void>;
@@ -82,8 +91,12 @@ type Store = {
   faceWashConfig: FaceWashConfig;
   setFaceWashConfig(config: FaceWashConfig): Promise<void>;
   recordFaceWashTest(): Promise<void>;
-  verifyActiveQR(hash: string, expectedId: string): Promise<'completed' | 'face_wash_required'>;
-  stopActive(method?: 'normal' | 'face_wash' | 'emergency', expectedId?: string): Promise<void>;
+  verifyActiveQR(
+    hash: string,
+    expectedId: string,
+    expectedOccurrence: string | null,
+  ): Promise<'completed' | 'face_wash_required'>;
+  stopActive(method?: 'normal' | 'emergency', expectedId?: string): Promise<void>;
   snoozeActive(): Promise<void>;
   testAlarm(seconds: number, id: string): Promise<void>;
 };
@@ -119,6 +132,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     dismissalRef.current = { id, stage };
     setDismissal({ id, stage });
   }, []);
+  const [activeOccurrence, setActiveOccurrence] = useState<string | null>(null);
+  const [washAttempt, setWashAttempt] = useState<FaceWashAttempt | null>(null);
+  const washRef = useRef<FaceWashAttempt | null>(null);
+  const [washConfig, setWashConfig] = useState<FaceWashConfig | null>(null);
+  const rememberWash = useCallback((attempt: FaceWashAttempt | null) => {
+    const sampled = attempt
+      ? { ...attempt, deadlineAt: performance.now() + attempt.remainingMs }
+      : null;
+    washRef.current = sampled;
+    setWashAttempt(sampled);
+    if (!attempt) setWashConfig(null);
+  }, []);
+  const syncWash = useCallback(async () => {
+    if (!nativeAlarm || typeof nativeAlarm.getFaceWashState !== 'function') return;
+    const runtime = await nativeAlarm.getFaceWashState();
+    setActiveOccurrence(runtime?.occurrenceId ?? null);
+    const owned = washRef.current;
+    if (runtime?.attempt && !sameWashAttempt(owned, runtime.attempt)) {
+      // A new JS runtime must require a new scan, rather than inventing motion progress.
+      await nativeAlarm.abortFaceWashAttempt(
+        runtime.alarmId,
+        runtime.occurrenceId,
+        runtime.attempt.token,
+      );
+    }
+    if (owned && !sameWashAttempt(owned, runtime?.attempt ?? null)) {
+      rememberWash(null);
+      transition(owned.alarmId, 'qr_required');
+    }
+  }, [rememberWash, transition]);
   const [scheduledAt, setScheduledAt] = useState<Record<string, number>>({});
   const current = useRef({ alarms, timer, activeId });
   const updateActive = useCallback((id: string | null) => {
@@ -189,7 +232,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await nativeAlarm.acknowledgeConsumed(consumed);
     await refresh();
     updateActive(await nativeAlarm.getActiveAlarm());
-  }, [refresh, syncTestSession, updateActive]);
+    await syncWash();
+  }, [refresh, syncTestSession, updateActive, syncWash]);
   const finishTest = useCallback(
     async (expectedId: string, quiet = false) => {
       assertTestIdentity(testRef.current, expectedId);
@@ -337,8 +381,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }, 500);
     return () => clearInterval(interval);
   }, [ready, refresh, serial, finishTest, updateActive, hasTest]);
+  useEffect(() => {
+    if (!ready || !activeId || !nativeAlarm) return;
+    const tick = () => void serial(syncWash).catch(reportError);
+    tick();
+    const interval = setInterval(tick, 250);
+    return () => clearInterval(interval);
+  }, [ready, activeId, serial, syncWash]);
   const stopActive = async (
-    method: 'normal' | 'qr' | 'face_wash' | 'emergency' = 'normal',
+    method: 'normal' | 'qr' | 'emergency' = 'normal',
     expectedId?: string,
   ) => {
     const id = current.current.activeId;
@@ -369,11 +420,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       message:
         method === 'emergency'
           ? 'Alarm dismissed using failsafe.'
-          : method === 'face_wash'
-            ? 'Face wash complete. Good morning.'
-            : id === '__timer__'
-              ? 'Timer stopped'
-              : 'Alarm dismissed',
+          : id === '__timer__'
+            ? 'Timer stopped'
+            : 'Alarm dismissed',
       icon: 'check-circle-outline',
     });
   };
@@ -390,7 +439,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     activeAlarm: resolveActiveAlarm(activeId, alarms, testSession),
     activeCodes: testSession?.id === activeId ? testSession.codes : qrs,
     activeFaceWashConfig:
-      testSession?.id === activeId ? testSession.faceWashConfig : faceWashConfig,
+      washConfig ?? (testSession?.id === activeId ? testSession.faceWashConfig : faceWashConfig),
+    activeWashAttempt: washAttempt,
+    activeOccurrence,
+    abortWash: (expected) =>
+      serial(async () => {
+        if (!nativeAlarm) return;
+        await nativeAlarm.abortFaceWashAttempt(
+          expected.alarmId,
+          expected.occurrenceId,
+          expected.token,
+        );
+        if (sameWashAttempt(washRef.current, expected)) {
+          rememberWash(null);
+          transition(expected.alarmId, 'qr_required');
+        }
+      }),
+    completeWash: (expected) =>
+      serial(async () => {
+        requireWashAttempt(washRef.current, expected);
+        if (!nativeAlarm) throw new Error('Face Wash requires the Android app.');
+        // Native validation and stopping are one atomic operation; never follow with a generic stop.
+        await nativeAlarm.completeFaceWashAttempt(
+          expected.alarmId,
+          expected.occurrenceId,
+          expected.token,
+        );
+        updateActive(await nativeAlarm.getActiveAlarm());
+        rememberWash(null);
+        transition(expected.alarmId, 'completed');
+        if (testRef.current?.id === expected.alarmId) {
+          await setState(ALARM_TEST_KEY, null);
+          rememberTest(null);
+        }
+        await reconcileConsumed();
+        showNotice({ message: 'Face wash complete. Good morning.', icon: 'check-circle-outline' });
+      }),
     testSession,
     isActiveTest: !!testSession && testSession.id === activeId,
     stopTest: (expectedId) => serial(() => finishTest(expectedId)),
@@ -419,7 +503,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await setState('faceWashCapability', capability);
       setFaceWashCapability(capability);
     },
-    verifyActiveQR: (hash, expectedId) =>
+    verifyActiveQR: (hash, expectedId, expectedOccurrence) =>
       serial(async () => {
         const id = current.current.activeId;
         if (id !== expectedId) throw new Error('The active alarm has changed.');
@@ -429,6 +513,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!id || !alarm || !matchingQR(hash, alarm.qrIds, codes))
           throw new Error('Scan a QR code or barcode assigned to this alarm.');
         if (alarm.faceWashEnabled) {
+          if (!nativeAlarm || typeof nativeAlarm.beginFaceWashAttempt !== 'function')
+            throw new Error('Timed Face Wash requires an updated Android build.');
+          const runtime = await nativeAlarm.getFaceWashState();
+          if (!runtime || runtime.alarmId !== id || runtime.occurrenceId !== expectedOccurrence)
+            throw new Error('The alarm occurrence changed. Open the scanner again.');
+          const attempt = await nativeAlarm.beginFaceWashAttempt(
+            id,
+            runtime.occurrenceId,
+            Crypto.randomUUID(),
+          );
+          if (!sameWashAttempt(washRef.current, attempt)) {
+            setWashConfig({
+              ...(testRef.current?.id === id ? testRef.current.faceWashConfig : faceWashConfig),
+            });
+            rememberWash(attempt);
+          }
           transition(id, 'face_wash_required');
           return 'face_wash_required';
         }
@@ -556,6 +656,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const id = current.current.activeId,
           alarm = current.current.alarms.find((a) => a.id === id);
         if (!id || !alarm?.snoozeEnabled) throw new Error('Snooze is unavailable.');
+        rememberWash(null);
         transition(null, 'ringing');
         if (nativeAlarm) {
           await nativeAlarm.snoozeAlarm(id, alarm.snoozeMinutes);

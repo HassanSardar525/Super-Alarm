@@ -35,6 +35,15 @@ let browser, page;
     );
     await context.addInitScript(
       ({ correct, wrong }) => {
+        window.__alarmVolumes = [];
+        const volume = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume');
+        Object.defineProperty(HTMLMediaElement.prototype, 'volume', {
+          ...volume,
+          set(value) {
+            window.__alarmVolumes.push(value);
+            volume.set.call(this, value);
+          },
+        });
         window.__cameraCode = 'correct';
         window.__activeStreams = 0;
         navigator.mediaDevices.getUserMedia = async () => {
@@ -112,11 +121,25 @@ let browser, page;
     );
     await button('Create alarm').click();
     await page.getByRole('textbox').fill('Diagnostic source');
+    const gradual = () =>
+      page.getByRole('switch', { name: 'Gradually increase volume', exact: true });
+    await expect(gradual()).not.toBeChecked();
+    await gradual().click();
+    await expect(page.getByRole('switch', { name: 'Allow snooze', exact: true })).toBeChecked();
+    await button('10 min').click();
     await page
       .getByRole('switch', { name: 'Require QR or barcode to dismiss', exact: true })
       .click();
     await button('Save alarm').click();
     await page.getByRole('switch', { name: 'Disable Diagnostic source', exact: true }).click();
+    await expect(
+      page.getByRole('switch', { name: 'Enable Diagnostic source', exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    await page.getByRole('button', { name: /^Edit Diagnostic source,/ }).click();
+    await expect(gradual()).toBeChecked();
+    await expect(page.getByRole('switch', { name: 'Allow snooze', exact: true })).toBeChecked();
+    await button('Go back').click();
     await settings();
     await expect(button('Ring in 10s')).not.toBeVisible(); // Public test exists in production; debug shortcut does not.
     await button('Test alarm now').click();
@@ -133,7 +156,21 @@ let browser, page;
     await page.reload();
     await expect(button('Stop Test')).toBeVisible({ timeout: 10000 });
     await stopTest();
+    await page.evaluate(() => {
+      window.__alarmVolumes = [];
+    });
     await startTest();
+    await expect
+      .poll(() => page.evaluate(() => window.__alarmVolumes.at(-1)))
+      .toBeGreaterThanOrEqual(0.2);
+    await expect.poll(() => page.evaluate(() => window.__alarmVolumes.at(-1))).toBeLessThan(0.35);
+    await page.clock.fastForward(15000);
+    await expect
+      .poll(() => page.evaluate(() => window.__alarmVolumes.at(-1)))
+      .toBeGreaterThan(0.55);
+    await expect.poll(() => page.evaluate(() => window.__alarmVolumes.at(-1))).toBeLessThan(0.75);
+    await page.clock.fastForward(15000);
+    await expect.poll(() => page.evaluate(() => window.__alarmVolumes.at(-1))).toBe(1);
     await expect(
       page.getByText('Test alarm', { exact: true }).filter({ visible: true }),
     ).toBeVisible();
@@ -218,7 +255,7 @@ let browser, page;
     }
     if (errors.length) throw new Error(errors.join('\n'));
     console.log(
-      'PASS: release Test alarm now, settings-only readiness/unavailable status, countdown cancellation, source disabled/schedule preservation, active-test restart, expiry, actual QR matching, wrong-code rejection, scanner Stop Test/camera cleanup, real-alarm preemption, and dark/light settings.',
+      'PASS: persisted gradual-volume/snooze settings, foreground audio gain at start/15s/30s, release Test alarm now, settings-only readiness/unavailable status, countdown cancellation, source disabled/schedule preservation, active-test restart, expiry, actual QR matching, wrong-code rejection, scanner Stop Test/camera cleanup, real-alarm preemption, and dark/light settings.',
     );
   } catch (error) {
     fs.mkdirSync('dist/readiness-qa', { recursive: true });

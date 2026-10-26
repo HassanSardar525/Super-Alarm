@@ -47,6 +47,7 @@ export function createAlarmTest(
       ...source,
       id,
       enabled: true,
+      gradualVolume: source.gradualVolume ?? false,
       repeatDays: [],
       snoozeEnabled: false,
       qrIds: [...source.qrIds],
@@ -83,7 +84,10 @@ export function readAlarmTest(value: unknown): AlarmTestSession | null {
     )
       return null;
     validateFaceWashConfig(session.faceWashConfig);
-    return session;
+    return {
+      ...session,
+      alarm: { ...session.alarm, gradualVolume: session.alarm.gradualVolume ?? false },
+    };
   } catch {
     return null;
   }

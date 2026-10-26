@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Linking, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { useCameraPermissions } from 'expo-camera';
@@ -11,7 +11,7 @@ import {
   type FaceWashConfig,
 } from '../features/face-wash/config';
 import { messageOf, useApp } from '../store/AppProvider';
-import { nativeAlarm } from '../native/AlarmClockModule';
+import { washSeconds, type FaceWashAttempt } from '../features/face-wash/attempt';
 
 class CameraBoundary extends Component<
   { children: ReactNode; onError(): void },
@@ -35,7 +35,8 @@ export function FaceWashSession({
   onSuccess,
   onCancel,
   onEmergency,
-  alarmId,
+  washAttempt,
+  onAbort,
   savedConfig,
   onStopTest,
 }: {
@@ -43,7 +44,8 @@ export function FaceWashSession({
   onSuccess(): Promise<void>;
   onCancel(): void;
   onEmergency?: () => void;
-  alarmId?: string;
+  washAttempt?: FaceWashAttempt;
+  onAbort?: () => Promise<void>;
   savedConfig?: FaceWashConfig;
   onStopTest?: () => Promise<void>;
 }) {
@@ -64,6 +66,7 @@ export function FaceWashSession({
   const [done, setDone] = useState(false);
   const [help, setHelp] = useState(false);
   const [preflight, setPreflight] = useState(false);
+  const [seconds, setSeconds] = useState(20);
   const completed = useRef(false);
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
@@ -103,24 +106,44 @@ export function FaceWashSession({
       clearTimeout(timeout);
     };
   }, [attempt, focused, foreground, done]);
-  const running = focused && foreground && permission?.granted && preflight && !done && !error;
+  const running =
+    focused &&
+    foreground &&
+    permission?.granted &&
+    preflight &&
+    !done &&
+    !error &&
+    (!washAttempt || seconds > 0);
+  const abortRef = useRef(onAbort);
+  useLayoutEffect(() => {
+    abortRef.current = onAbort;
+  }, [onAbort]);
+  const aborted = useRef(false);
+  const abortWindow = () => {
+    if (aborted.current) return;
+    aborted.current = true;
+    setDone(true);
+    void abortRef.current?.().catch((e) => setError(messageOf(e)));
+  };
   useEffect(() => {
-    const engine = nativeAlarm;
-    if (!running || !alarmId || !engine || typeof engine.setFaceWashQuiet !== 'function') return;
-    const quiet = () => {
-      void engine
-        .setFaceWashQuiet(alarmId, true)
-        .catch((e) => console.error('Challenge audio gain unavailable', e));
-    };
-    quiet();
-    const renewal = setInterval(quiet, 4000);
+    if (!washAttempt) return;
+    const deadline = washAttempt.deadlineAt ?? performance.now() + washAttempt.remainingMs;
+    const tick = () => setSeconds(washSeconds(deadline, performance.now()));
+    tick();
+    const timer = setInterval(tick, 100);
     return () => {
-      clearInterval(renewal);
-      void engine
-        .setFaceWashQuiet(alarmId, false)
-        .catch((e) => console.error('Challenge audio restore unavailable', e));
+      clearInterval(timer);
+      // Completion and stale-unmount cleanup both use the immutable attempt token.
+      void abortRef.current?.().catch(console.error);
     };
-  }, [running, alarmId]);
+  }, [washAttempt]);
+  useEffect(() => {
+    if (
+      washAttempt &&
+      (!focused || !foreground || !!error || permission?.granted === false || seconds <= 0)
+    )
+      abortWindow();
+  });
   useEffect(() => {
     if (!running) return;
     // Also guards a native bridge/view that never sends its first event.
@@ -167,7 +190,7 @@ export function FaceWashSession({
             loading={stoppingTest}
             onPress={() => {
               setStoppingTest(true);
-              setDone(true); // Release the preview and audio-gain lease before stopping native playback.
+              setDone(true); // Release the preview before stopping this test occurrence.
               void onStopTest()
                 .catch((e) => {
                   setError(messageOf(e));
@@ -179,6 +202,17 @@ export function FaceWashSession({
             Stop Test
           </Button>
         </>
+      )}
+      {washAttempt && (
+        <Card>
+          <Text variant="headlineMedium" accessibilityLiveRegion="polite">
+            {seconds}s remaining
+          </Text>
+          <Text>
+            Sound and vibration are paused. Finish before time runs out, or scan again when the
+            alarm rings.
+          </Text>
+        </Card>
       )}
       {alarm && (
         <Button mode="outlined" icon="lifebuoy" onPress={onEmergency}>
@@ -214,7 +248,7 @@ export function FaceWashSession({
               {permission.canAskAgain ? 'Allow camera' : 'Open Settings'}
             </Button>
           )}
-          {!permissionDenied && attempt < 2 && (
+          {!alarm && !permissionDenied && attempt < 2 && (
             <Button mode="outlined" onPress={retry}>
               Try Again
             </Button>
@@ -255,7 +289,11 @@ export function FaceWashSession({
             </CameraBoundary>
           ) : (
             <Text style={{ padding: 24 }}>
-              {done ? 'Face washing motion detected ✓' : 'Preparing camera…'}
+              {done
+                ? event?.status === 'success'
+                  ? 'Motions detected. Checking completion…'
+                  : 'Camera stopped. Scan your assigned code again.'
+                : 'Preparing camera…'}
             </Text>
           )}
           <View
@@ -294,7 +332,9 @@ export function FaceWashSession({
         </View>
         <Text accessibilityLiveRegion="polite" style={{ textAlign: 'center', lineHeight: 23 }}>
           {error
-            ? 'You can retry or use emergency dismissal.'
+            ? alarm
+              ? 'Scan again or use emergency dismissal.'
+              : 'You can retry detection.'
             : (event?.message ?? 'Position your face and upper body in the frame')}
         </Text>
         <Text variant="headlineMedium" style={{ textAlign: 'center', color: theme.colors.primary }}>

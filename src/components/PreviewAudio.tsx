@@ -1,13 +1,21 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Vibration } from 'react-native';
 import { useAudioPlayer, setAudioModeAsync } from 'expo-audio';
+import { alarmGain } from '../features/alarms/volume';
 import { useApp, reportError } from '../store/AppProvider';
 export function PreviewAudio() {
-  const { activeId, activeAlarm } = useApp();
-  const player = useAudioPlayer(require('../../assets/preview-alarm.wav'));
-  const vibrate = activeId === '__timer__' || activeAlarm?.vibrate;
+  const { activeId, activeAlarm, activeWashAttempt } = useApp();
+  const silent = !!activeWashAttempt;
+  const startedAt = useRef(0);
+  const fullOnRetry = useRef(false);
   useEffect(() => {
-    if (!activeId) {
+    startedAt.current = performance.now();
+    fullOnRetry.current = false;
+  }, [activeId]);
+  const player = useAudioPlayer(require('../../assets/preview-alarm.wav'));
+  const vibrate = !silent && (activeId === '__timer__' || activeAlarm?.vibrate);
+  useEffect(() => {
+    if (!activeId || silent) {
       player.pause();
       if (vibrate) Vibration.cancel();
       return;
@@ -23,6 +31,21 @@ export function PreviewAudio() {
       player.pause();
       Vibration.cancel();
     };
-  }, [activeId, player, vibrate]);
+  }, [activeId, player, vibrate, silent]);
+  /* eslint-disable react-hooks/immutability -- expo-audio exposes volume as a mutable SharedObject property. */
+  useEffect(() => {
+    if (silent) fullOnRetry.current = true;
+    const tick = () => {
+      player.volume = alarmGain(
+        performance.now() - startedAt.current,
+        !!activeAlarm?.gradualVolume && !fullOnRetry.current,
+        silent,
+      );
+    };
+    tick();
+    const timer = setInterval(tick, 100);
+    return () => clearInterval(timer);
+  }, [activeId, activeAlarm?.gradualVolume, player, silent]);
+  /* eslint-enable react-hooks/immutability */
   return null;
 }

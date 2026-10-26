@@ -43,6 +43,7 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
         vibrate: true,
         snoozeEnabled: true,
         snoozeMinutes: 5,
+        gradualVolume: false,
         ringtoneUri: null,
         ringtoneName: 'System default',
         qrRequired: true,
@@ -331,6 +332,20 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
           >
             Change
           </Button>
+        </View>
+        <Divider />
+        <View style={[styles.row, { padding: 20 }]}>
+          <View style={{ flex: 1, gap: 6 }}>
+            <Text>Gradually increase volume</Text>
+            <Text style={{ fontSize: 13, color: theme.colors.onSurfaceVariant }}>
+              Rise from 20% to your alarm-volume level over 30 seconds.
+            </Text>
+          </View>
+          <Switch
+            accessibilityLabel="Gradually increase volume"
+            value={draft.gradualVolume ?? false}
+            onValueChange={(gradualVolume) => change({ gradualVolume })}
+          />
         </View>
         <Divider />
         <View style={[styles.row, { padding: 20 }]}>

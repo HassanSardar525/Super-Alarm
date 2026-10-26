@@ -8,7 +8,9 @@ data class AlarmConfig(
   val id: String, val triggerAt: Long, val hour: Int, val minute: Int, val label: String,
   val repeatDays: List<Int>, val vibrate: Boolean, val snoozeEnabled: Boolean,
   val snoozeMinutes: Int, val kind: String, val revision: Long, val snoozed: Boolean = false,
-  val ringtoneUri: String? = null, val isTest: Boolean = false, val testExpiresAt: Long = 0
+  val ringtoneUri: String? = null, val isTest: Boolean = false, val testExpiresAt: Long = 0,
+  val gradualVolume: Boolean = false, val faceWashEnabled: Boolean = false,
+  val occurrenceId: String = ""
 ) {
   fun json(): JSONObject = JSONObject().put("id", id).put("triggerAt", triggerAt).put("hour", hour)
     .put("minute", minute).put("label", label).put("repeatDays", JSONArray(repeatDays))
@@ -16,6 +18,8 @@ data class AlarmConfig(
     .put("kind", kind).put("revision", revision).put("snoozed", snoozed)
     .put("ringtoneUri", ringtoneUri ?: JSONObject.NULL)
     .put("isTest", isTest).put("testExpiresAt", testExpiresAt)
+    .put("gradualVolume", gradualVolume).put("faceWashEnabled", faceWashEnabled)
+    .put("occurrenceId", occurrenceId)
 
   fun next(now: Long = System.currentTimeMillis()): Long {
     for (offset in 0..7) {
@@ -38,7 +42,9 @@ data class AlarmConfig(
         data.getBoolean("vibrate"), data.getBoolean("snoozeEnabled"), data.getInt("snoozeMinutes"),
         data.getString("kind"), data.getLong("revision"), data.optBoolean("snoozed", false),
         if (data.isNull("ringtoneUri")) null else data.optString("ringtoneUri").takeIf { it.isNotBlank() },
-        data.optBoolean("isTest", false), data.optLong("testExpiresAt", 0))
+        data.optBoolean("isTest", false), data.optLong("testExpiresAt", 0),
+        data.optBoolean("gradualVolume", false), data.optBoolean("faceWashEnabled", false),
+        data.optString("occurrenceId", ""))
       require(config.id.isNotBlank() && config.id.length <= 200) { "Invalid alarm ID" }
       require(config.hour in 0..23 && config.minute in 0..59) { "Invalid alarm time" }
       require(config.repeatDays.all { it in 0..6 }) { "Invalid repeat day" }

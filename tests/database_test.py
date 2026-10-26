@@ -14,21 +14,28 @@ class DatabaseTests(unittest.TestCase):
             self.db.executescript(migration)
         repository = (Path(__file__).resolve().parent.parent / 'src/database/repositories.ts').read_text()
         self.insert_alarm = re.search(r'`(INSERT INTO alarms[^`]+)`', repository).group(1)
-        self.db.execute(self.insert_alarm, ('alarm',7,0,'Morning',1,'[1,2,3,4,5]',1,1,5,1,0,0,0,3,None,'System default'))
+        self.db.execute(self.insert_alarm, ('alarm',7,0,'Morning',1,'[1,2,3,4,5]',1,1,5,1,0,0,0,3,None,'System default',0))
         self.db.execute("INSERT INTO saved_qr (id,name,payload_hash,created_at) VALUES ('bath','Bathroom','hash-a',0)")
         self.db.execute("INSERT INTO alarm_qr VALUES ('alarm','bath')")
 
     def tearDown(self):
         self.db.close()
 
+    def test_gradual_volume_defaults_and_constraints(self):
+        self.assertEqual(self.db.execute('SELECT gradual_volume,snooze_enabled,snooze_minutes FROM alarms').fetchone(), (0,1,5))
+        self.db.execute('UPDATE alarms SET gradual_volume=1,snooze_minutes=15')
+        self.assertEqual(self.db.execute('SELECT gradual_volume,snooze_minutes FROM alarms').fetchone(), (1,15))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute('UPDATE alarms SET gradual_volume=2')
+
     def test_duplicate_hash_rejected(self):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("INSERT INTO saved_qr (id,name,payload_hash,created_at) VALUES ('other','Duplicate','hash-a',0)")
 
     def test_repository_upsert_keeps_created_at_and_updates_fields(self):
-        self.db.execute(self.insert_alarm, ('alarm',8,15,'Updated',0,'[]',0,0,10,0,999,1234,0,3,'content://tones/42','Wake up'))
+        self.db.execute(self.insert_alarm, ('alarm',8,15,'Updated',0,'[]',0,0,10,0,999,1234,0,3,'content://tones/42','Wake up',1))
         self.assertEqual(self.db.execute("SELECT hour,minute,label,enabled,created_at,updated_at FROM alarms WHERE id='alarm'").fetchone(), (8,15,'Updated',0,0,1234))
-        self.assertEqual(self.db.execute("SELECT ringtone_uri,ringtone_name FROM alarms").fetchone(), ('content://tones/42','Wake up'))
+        self.assertEqual(self.db.execute("SELECT ringtone_uri,ringtone_name,gradual_volume FROM alarms").fetchone(), ('content://tones/42','Wake up',1))
 
     def test_barcode_metadata_and_hash_uniqueness_across_formats(self):
         self.db.execute("INSERT INTO saved_qr VALUES ('tag','Soap','barcode-hash',1,'ean13')")
@@ -52,7 +59,7 @@ class DatabaseTests(unittest.TestCase):
             old.execute("INSERT INTO app_state VALUES ('faceWashCapability','preserved')")
             for migration in migrations[3:]:
                 old.executescript(migration)
-            self.assertEqual(old.execute('SELECT face_wash_enabled,face_wash_required_cycles,ringtone_uri,ringtone_name FROM alarms').fetchone(), (1,4,None,'System default'))
+            self.assertEqual(old.execute('SELECT face_wash_enabled,face_wash_required_cycles,ringtone_uri,ringtone_name,gradual_volume FROM alarms').fetchone(), (1,4,None,'System default',0))
             self.assertEqual(old.execute('SELECT format FROM saved_qr').fetchone(), ('qr',))
             self.assertEqual(old.execute('SELECT * FROM alarm_qr').fetchone(), ('old','code'))
             self.assertEqual(old.execute('SELECT value FROM app_state').fetchone(), ('preserved',))

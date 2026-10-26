@@ -28,7 +28,7 @@ export default function DismissScanner() {
           `This code cannot stop this alarm. Scan ${names || 'an assigned QR code or barcode'}.`,
         );
       if (!app.activeId) return;
-      const stage = await app.verifyActiveQR(hash, app.activeId);
+      const stage = await app.verifyActiveQR(hash, app.activeId, app.activeOccurrence);
       completed.current = true;
       router.replace(stage === 'face_wash_required' ? '/alarm/face-wash' : '/');
     },

@@ -62,7 +62,7 @@ export default function FaceWashGuide() {
     {
       icon: 'qrcode-scan',
       title: '1. Scan your assigned code first',
-      body: 'When the alarm rings, scan one of its saved QR codes or barcode tags. Face Wash starts next, and the alarm stays audible until you finish.',
+      body: 'Prepare a safe dry place for your phone before scanning. When the alarm rings, scan an assigned QR code or barcode. Sound and vibration then pause for 20 seconds, including camera startup. Finish the motions before time runs out, or the alarm rings normally and you must scan again.',
     },
     {
       icon: 'cellphone',

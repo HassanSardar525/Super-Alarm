@@ -12,6 +12,8 @@ export type NativeAlarmConfig = {
   snoozeEnabled: boolean;
   snoozeMinutes: number;
   ringtoneUri: string | null;
+  gradualVolume: boolean;
+  faceWashEnabled: boolean;
   kind: 'alarm' | 'timer';
   revision: number;
   isTest?: boolean;
@@ -30,6 +32,8 @@ export function nativeConfig(alarm: Alarm, triggerAt = nextOccurrence(alarm)): N
     snoozeEnabled: alarm.snoozeEnabled,
     snoozeMinutes: alarm.snoozeMinutes,
     ringtoneUri: alarm.ringtoneUri ?? null,
+    gradualVolume: alarm.gradualVolume ?? false,
+    faceWashEnabled: alarm.faceWashEnabled,
     kind: 'alarm',
     revision: alarm.updatedAt,
   };
@@ -47,6 +51,8 @@ export function timerConfig(triggerAt: number): NativeAlarmConfig {
     snoozeEnabled: false,
     snoozeMinutes: 5,
     ringtoneUri: null,
+    gradualVolume: false,
+    faceWashEnabled: false,
     kind: 'timer',
     revision: triggerAt,
   };

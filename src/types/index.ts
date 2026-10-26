@@ -9,6 +9,7 @@ export type Alarm = {
   vibrate: boolean;
   snoozeEnabled: boolean;
   snoozeMinutes: number;
+  gradualVolume: boolean;
   ringtoneUri: string | null;
   ringtoneName: string;
   qrRequired: boolean;

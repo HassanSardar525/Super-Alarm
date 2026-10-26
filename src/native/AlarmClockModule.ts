@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import type { NativeAlarmConfig } from '../features/alarms/native-config';
 import type { AlarmReadiness } from '../features/alarms/readiness';
+import type { FaceWashAttempt, FaceWashRuntime } from '../features/face-wash/attempt';
 export {
   nativeConfig,
   timerConfig,
@@ -20,7 +21,10 @@ type AlarmModule = {
   scheduleAlarm(config: NativeAlarmConfig): Promise<void>;
   cancelAlarm(id: string): Promise<void>;
   stopAlarm(id: string): Promise<void>;
-  setFaceWashQuiet(id: string, quiet: boolean): Promise<void>;
+  getFaceWashState(): Promise<FaceWashRuntime | null>;
+  beginFaceWashAttempt(id: string, occurrenceId: string, token: string): Promise<FaceWashAttempt>;
+  completeFaceWashAttempt(id: string, occurrenceId: string, token: string): Promise<void>;
+  abortFaceWashAttempt(id: string, occurrenceId: string, token: string): Promise<boolean>;
   snoozeAlarm(id: string, minutes: number): Promise<void>;
   rescheduleAll(alarms: NativeAlarmConfig[]): Promise<void>;
   canScheduleExactAlarms(): Promise<boolean>;

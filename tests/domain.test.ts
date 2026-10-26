@@ -51,6 +51,12 @@ import {
 } from '../src/features/face-wash/config';
 import { assertDismissalAllowed } from '../src/features/face-wash/dismissal';
 import { createNoticeQueue } from '../src/services/notice-queue';
+import { alarmGain } from '../src/features/alarms/volume';
+import {
+  requireWashAttempt,
+  sameWashAttempt,
+  washSeconds,
+} from '../src/features/face-wash/attempt';
 const local = (year: number, month: number, day: number, hour: number, minute = 0) =>
   new Date(year, month - 1, day, hour, minute).getTime();
 const alarm = (days: RepeatDay[] = []) => ({ hour: 7, minute: 0, repeatDays: days });
@@ -65,6 +71,7 @@ const testSource: Alarm = {
   vibrate: true,
   snoozeEnabled: true,
   snoozeMinutes: 10,
+  gradualVolume: false,
   ringtoneUri: 'content://media/internal/audio/media/4',
   ringtoneName: 'Morning tone',
   qrRequired: true,
@@ -84,6 +91,57 @@ const readyPhone: AlarmReadiness = {
   batteryOptimized: false,
   powerSaveMode: false,
 };
+
+test('gradual alarm volume reaches the chosen limit, with silence taking priority', () => {
+  assert.equal(alarmGain(0, true), 0.2);
+  assert.ok(Math.abs(alarmGain(15000, true) - 0.6) < 0.0001);
+  assert.equal(alarmGain(30000, true), 1);
+  assert.equal(alarmGain(60000, true), 1);
+  assert.equal(alarmGain(-100, true), 0.2);
+  assert.equal(alarmGain(0, false), 1);
+  assert.equal(alarmGain(15000, true, true), 0);
+});
+
+test('gradual volume survives native and test snapshots without changing the source', () => {
+  const source = { ...testSource, gradualVolume: true };
+  const session = createAlarmTest(
+    'test:ramp',
+    source,
+    [{ id: 'bathroom', name: 'Soap', payloadHash: 'hash', format: 'ean13', createdAt: 0 }],
+    FACE_WASH_DEFAULTS,
+    1000,
+  );
+  source.gradualVolume = false;
+  assert.equal(session.alarm.gradualVolume, true);
+  const config = JSON.parse(JSON.stringify(testNativeConfig(session)));
+  assert.equal(config.gradualVolume, true);
+  assert.equal(config.faceWashEnabled, true);
+  assert.equal(config.snoozeEnabled, false);
+  assert.equal(nativeConfig(source, 10000).gradualVolume, false);
+  assert.equal(timerConfig(10000).gradualVolume, false);
+  const old = JSON.parse(JSON.stringify(session));
+  delete old.alarm.gradualVolume;
+  assert.equal(readAlarmTest(old)?.alarm.gradualVolume, false);
+});
+
+test('wash completion requires the exact active attempt and occurrence', () => {
+  const attempt = { alarmId: 'alarm', occurrenceId: 'one', token: 'first', remainingMs: 20000 };
+  requireWashAttempt(attempt, { ...attempt });
+  assert.equal(sameWashAttempt(attempt, { ...attempt, remainingMs: 1000 }), true);
+  for (const invalid of [
+    null,
+    { ...attempt, alarmId: 'other' },
+    { ...attempt, occurrenceId: 'two' },
+    { ...attempt, token: 'second' },
+    { ...attempt, remainingMs: 0 },
+  ])
+    assert.throws(() => requireWashAttempt(invalid, attempt), /Scan your assigned code again/);
+  assert.equal(washSeconds(21000, 1000), 20);
+  assert.equal(washSeconds(21000, 1001), 20);
+  assert.equal(washSeconds(21000, 20999), 1);
+  assert.equal(washSeconds(21000, 21000), 0);
+  assert.equal(washSeconds(21000, 50000), 0);
+});
 test('readiness distinguishes failures, advisory restrictions, and unavailable queries', () => {
   assert.equal(readinessSummary(readinessRows(readyPhone, true)), 'Checks passed');
   assert.equal(readinessSummary(readinessRows(null, 'unused')), 'Unavailable');
@@ -488,6 +546,7 @@ test('native alarm and timer payloads preserve per-alarm sounds', () => {
     vibrate: true,
     snoozeEnabled: true,
     snoozeMinutes: 5,
+    gradualVolume: false,
     ringtoneUri: 'content://media/internal/audio/media/42',
     ringtoneName: 'Wake up',
     qrRequired: true,

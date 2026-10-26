@@ -6,7 +6,7 @@ Alarm customization now includes per-alarm Android ringtone selection, printed b
 
 An Android-first QR alarm clock built with Expo SDK 57, React Native 0.86, strict TypeScript, Expo Router and Material 3 (React Native Paper). The UI follows the supplied Google Stitch exports: charcoal surfaces, mint accents, rounded cards and large, light clock digits. Light, dark and system themes are supported. The original exports remain in `stitch_qr_alarm_app_ui/`.
 
-Optional **Face Wash Challenge** adds three on-device washing motions after a valid QR scan. A successful camera test is required before enabling it; test/retest from the alarm editor or Settings. During detection, native playback becomes quieter but remains audible, with a short native lease restoring full gain if JS stalls. This detects motion, not water. The Android native module requires a new development/standalone build and is unavailable in Expo Go. See [Face Wash architecture, tuning, failsafes and device checklist](docs/FACE_WASH_DETECTION.md). Native compilation and physical-device validation remain outstanding on this machine.
+Optional **Face Wash Challenge** adds three on-device washing motions after a valid QR scan. A successful camera test is required before enabling it; test/retest from the alarm editor or Settings. A correct scan opens a silent 20-second wash window. If incomplete, sound and vibration return and a fresh assigned scan is required. The deadline is enforced natively, even if JavaScript stalls. Each alarm also offers an optional 30-second gradual volume rise. See [snooze, volume and timed wash behavior](docs/GRADUAL_VOLUME_AND_WASH_TIMEOUT.md). This detects motion, not water. The Android native module requires a new development/standalone build and is unavailable in Expo Go. See [Face Wash architecture, tuning, failsafes and device checklist](docs/FACE_WASH_DETECTION.md). Native compilation and physical-device validation remain outstanding on this machine.
 
 Settings → Face Wash Detection → Detection settings lets you adjust required motions, inference FPS, touch/release thresholds, near-frame count and cooldown. Values save locally and apply to both tests and alarms; Reset to Defaults restores 3 motions, 10 FPS, 0.42/0.65 thresholds, 2 near frames and 0.6 seconds cooldown. Navigation, screen and native-root backgrounds share the selected theme during animated Back transitions.
 
@@ -114,7 +114,7 @@ The app does not change the user's alarm/media volume, bypass DND, dismiss the A
 | `POST_NOTIFICATIONS` | Explicit permission flow and alarm/timer controls |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Audio continues without React Native |
 | `VIBRATE` | Optional alarm vibration |
-| `WAKE_LOCK` | MediaPlayer playback wake lock, released with playback |
+| `WAKE_LOCK` | MediaPlayer playback wake lock and bounded wash-window wake lock, released on cleanup |
 | `RECEIVE_BOOT_COMPLETED` | Restore future alarms after reboot |
 | `MODIFY_AUDIO_SETTINGS` | Normal permission supplied by Expo audio dependencies; no forced volume |
 

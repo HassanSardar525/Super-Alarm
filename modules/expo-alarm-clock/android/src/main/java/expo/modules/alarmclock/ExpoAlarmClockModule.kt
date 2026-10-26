@@ -25,19 +25,13 @@ class ExpoAlarmClockModule : Module() {
   private var receiverContext: Context? = null
   private var tonePicker: Promise? = null
   private fun settings(action: String) { context.startActivity(Intent(action, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-  private fun command(action: String, id: String, minutes: Int = 0) {
-    // A UI call runs in the foreground, or an existing ringing service already exists.
-    context.startService(Intent(context, AlarmPlaybackService::class.java).setAction(action).putExtra("alarmId", id).putExtra("minutes", minutes))
-  }
-  private fun faceWashGain(id: String, quiet: Boolean) {
-    if (AlarmStore(context).active().firstOrNull() != id) return
-    context.startService(Intent(context, AlarmPlaybackService::class.java)
-      .setAction(AlarmPlaybackService.FACE_WASH_GAIN).putExtra("alarmId", id).putExtra("quiet", quiet))
-  }
   override fun definition() = ModuleDefinition {
     Name("ExpoAlarmClock")
     Events("onAlarmChanged")
-    OnActivityEntersBackground { AlarmStore(context).active().firstOrNull()?.let { faceWashGain(it, false) } }
+    OnActivityEntersBackground {
+      val attempts = FaceWashAttempts(context)
+      attempts.current()?.let { attempts.abort(it.alarmId, it.occurrenceId, it.token) }
+    }
     OnCreate {
       receiverContext = context.applicationContext
       receiver = object : BroadcastReceiver() { override fun onReceive(context: Context, intent: Intent) { sendEvent("onAlarmChanged", mapOf("id" to intent.getStringExtra("alarmId"))) } }
@@ -97,8 +91,8 @@ class ExpoAlarmClockModule : Module() {
     }
     AsyncFunction("getAlarmReadiness") { AlarmReadiness(context).snapshot() }
     AsyncFunction("openAlarmSettings") { target: String -> AlarmReadiness(context).open(target) }
-    AsyncFunction("startTestAlarm") { data: Map<String, Any?> -> AlarmTests(context).start(AlarmConfig.fromJson(JSONObject(data))) }
-    AsyncFunction("stopTestAlarm") { id: String -> AlarmTests(context).stop(id); Unit }
+    AsyncFunction("startTestAlarm") { data: Map<String, Any?> -> AlarmTests(context).start(AlarmConfig.fromJson(JSONObject(data))) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("stopTestAlarm") { id: String -> AlarmTests(context).stop(id); Unit }.runOnQueue(Queues.MAIN)
     AsyncFunction("getTestAlarm") {
       AlarmTests(context).current()?.let { mapOf("id" to it.id, "triggerAt" to it.triggerAt, "testExpiresAt" to it.testExpiresAt) }
     }
@@ -106,25 +100,42 @@ class ExpoAlarmClockModule : Module() {
       val config = AlarmConfig.fromJson(JSONObject(data))
       require(!config.isTest && !config.id.startsWith("test:")) { "Use the isolated test alarm operation." }
       scheduler.schedule(config)
-    }
-    AsyncFunction("cancelAlarm") { id: String -> scheduler.cancel(id) }
-    AsyncFunction("setFaceWashQuiet") { id: String, quiet: Boolean -> faceWashGain(id, quiet) }
-    AsyncFunction("rescheduleAll") { data: List<Map<String, Any?>> -> scheduler.reconcile(data.map { AlarmConfig.fromJson(JSONObject(it)) }) }
+    }.runOnQueue(Queues.MAIN)
+    AsyncFunction("cancelAlarm") { id: String -> scheduler.cancel(id) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("getFaceWashState") { FaceWashAttempts(context).state() }.runOnQueue(Queues.MAIN)
+    AsyncFunction("beginFaceWashAttempt") { id: String, occurrence: String, token: String ->
+      FaceWashAttempts(context).begin(id, occurrence, token)
+    }.runOnQueue(Queues.MAIN)
+    AsyncFunction("abortFaceWashAttempt") { id: String, occurrence: String, token: String ->
+      FaceWashAttempts(context).abort(id, occurrence, token)
+    }.runOnQueue(Queues.MAIN)
+    AsyncFunction("completeFaceWashAttempt") { id: String, occurrence: String, token: String ->
+      FaceWashAttempts(context).complete(id, occurrence, token); Unit
+    }.runOnQueue(Queues.MAIN)
+    AsyncFunction("rescheduleAll") { data: List<Map<String, Any?>> -> scheduler.reconcile(data.map { AlarmConfig.fromJson(JSONObject(it)) }) }.runOnQueue(Queues.MAIN)
     AsyncFunction("stopAlarm") { id: String ->
-      val store = AlarmStore(context)
-      store.setActive(store.active().filter { it != id })
-      command(AlarmPlaybackService.STOP, id)
-    }
+      synchronized(AlarmTests.lock) {
+        val store = AlarmStore(context)
+        store.setActive(store.active().filter { it != id })
+        store.clearRinging(id)
+        FaceWashAttempts(context).current()
+        FaceWashAttempts(context).notifyPlayback()
+      }
+    }.runOnQueue(Queues.MAIN)
     AsyncFunction("snoozeAlarm") { id: String, minutes: Int ->
-      require(minutes in 1..60) { "Invalid snooze duration" }
-      val store = AlarmStore(context)
-      val config = store.ringing(id) ?: error("Alarm is not ringing")
-      require(config.snoozeEnabled) { "Snooze is disabled" }
-      scheduler.schedule(config.copy(triggerAt = System.currentTimeMillis() + minutes * 60000L, snoozed = true))
-      store.acknowledge(listOf(id))
-      store.setActive(store.active().filter { it != id })
-      command(AlarmPlaybackService.STOP, id)
-    }
+      synchronized(AlarmTests.lock) {
+        require(minutes in 1..60) { "Invalid snooze duration" }
+        val store = AlarmStore(context)
+        val config = store.ringing(id) ?: error("Alarm is not ringing")
+        require(config.snoozeEnabled && !config.isTest) { "Snooze is disabled" }
+        scheduler.schedule(config.copy(triggerAt = System.currentTimeMillis() + minutes * 60000L, snoozed = true))
+        store.acknowledge(listOf(id))
+        store.setActive(store.active().filter { it != id })
+        store.clearRinging(id)
+        FaceWashAttempts(context).current()
+        FaceWashAttempts(context).notifyPlayback()
+      }
+    }.runOnQueue(Queues.MAIN)
     AsyncFunction("getActiveAlarm") { AlarmStore(context).active().firstOrNull() }
     AsyncFunction("getConsumedAlarmIds") { AlarmStore(context).consumed().toList() }
     AsyncFunction("acknowledgeConsumed") { ids: List<String> -> AlarmStore(context).acknowledge(ids) }

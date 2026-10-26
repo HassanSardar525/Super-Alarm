@@ -18,6 +18,8 @@ import android.os.IBinder
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import java.util.UUID
 import android.os.VibrationEffect
 import android.os.VibrationAttributes
 import android.os.Vibrator
@@ -33,52 +35,71 @@ class AlarmPlaybackService : Service() {
   private val soundHandler = Handler(Looper.getMainLooper())
   private val testHandler = Handler(Looper.getMainLooper())
   private var playerGain = 1f
-  private val restoreGain = Runnable { setPlayerGain(1f) }
+  private var playingOccurrence: String? = null
+  private var rampStartedAt = 0L
+  private var forceFullVolume = false
+  private var vibrationRunning = false
+  private var recoveredIds: Set<String> = emptySet()
+  private val updateGain = object : Runnable {
+    override fun run() {
+      synchronized(AlarmTests.lock) {
+        if (FaceWashAttempts(this@AlarmPlaybackService).expire()) changed(playingId)
+        applyPlaybackPhase()
+      }
+      if (playingId != null) gainHandler.postDelayed(this, 100)
+    }
+  }
   private lateinit var store: AlarmStore
-  override fun onCreate() { super.onCreate(); store = AlarmStore(this); createChannel(this) }
+  override fun onCreate() {
+    super.onCreate(); store = AlarmStore(this); createChannel(this)
+    recoveredIds = store.active().toSet()
+    // Never restore a silent window into a newly created service.
+    FaceWashAttempts(this).discard()
+  }
   override fun onBind(intent: Intent?): IBinder? = null
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     AlarmTests(this).cleanup()
     val id = intent?.getStringExtra("alarmId")
-    if (intent?.action == FACE_WASH_GAIN) {
-      // A short renewable lease: a stalled or terminated JS process cannot leave audio quiet.
-      if (id == playingId && store.active().firstOrNull() == id) {
-        gainHandler.removeCallbacks(restoreGain)
-        val quiet = intent.getBooleanExtra("quiet", false)
-        setPlayerGain(if (quiet) 0.25f else 1f)
-        if (quiet) gainHandler.postDelayed(restoreGain, 12000)
-      }
-      // If the service was recreated, fall through to normal audio restoration/stop logic.
-      if (playingId != null) return START_STICKY
-    }
-    when (intent?.action) {
-      RING -> synchronized(AlarmTests.lock) {
-        val config = id?.let { store.get(it) }
-        if (config?.isTest == true && store.active().any { store.ringing(it)?.isTest != true }) {
-          // Real alarms/timers always take priority over a diagnostic occurrence.
-          AlarmTests(this).stop(config.id)
-        } else if (config != null) {
-          if (!config.isTest) store.allRinging().filter { it.isTest }.forEach { AlarmTests(this).stop(it.id) }
-          store.putRinging(config)
-          store.setActive((store.active() + config.id).distinct())
-          if (config.repeatDays.isNotEmpty()) {
-            try { AlarmScheduler(this).schedule(config.copy(triggerAt = config.next(), snoozed = false)) }
-            catch (error: Exception) { Log.e("SuperAlarm", "Next recurrence could not be scheduled", error) }
+    synchronized(AlarmTests.lock) {
+      when (intent?.action) {
+        RING -> {
+          val config = id?.let { store.get(it) }
+          if (config?.isTest == true && store.active().any { store.ringing(it)?.isTest != true }) {
+            // Real alarms/timers always take priority over a diagnostic occurrence.
+            AlarmTests(this).stop(config.id)
+          } else if (config != null) {
+            if (!config.isTest) store.allRinging().filter { it.isTest }.forEach { AlarmTests(this).stop(it.id) }
+            val previous = store.ringing(config.id)
+            val occurrence = if (previous != null && previous.triggerAt == config.triggerAt && previous.revision == config.revision)
+              previous else config.copy(occurrenceId = UUID.randomUUID().toString())
+            store.putRinging(occurrence)
+            store.setActive((store.active() + config.id).distinct())
+            if (config.repeatDays.isNotEmpty()) {
+              try { AlarmScheduler(this).schedule(config.copy(triggerAt = config.next(), snoozed = false)) }
+              catch (error: Exception) { Log.e("SuperAlarm", "Next recurrence could not be scheduled", error) }
+            }
+            else { store.remove(config.id); if (!config.isTest) store.markConsumed(config.id) }
           }
-          else { store.remove(config.id); if (!config.isTest) store.markConsumed(config.id) }
+        }
+        STOP -> { if (id != null) { store.setActive(store.active().filter { it != id }); store.clearRinging(id) } }
+        SNOOZE -> {
+          val config = id?.let { store.ringing(it) }
+          if (config != null && config.snoozeEnabled) {
+            val minutes = intent.getIntExtra("minutes", config.snoozeMinutes)
+            require(minutes in 1..60)
+            AlarmScheduler(this).schedule(config.copy(triggerAt = System.currentTimeMillis() + minutes * 60000L, snoozed = true))
+            store.acknowledge(listOf(config.id))
+            store.setActive(store.active().filter { it != config.id }); store.clearRinging(config.id)
+          }
         }
       }
-      STOP -> { if (id != null) { store.setActive(store.active().filter { it != id }); store.clearRinging(id) } }
-      SNOOZE -> {
-        val config = id?.let { store.ringing(it) }
-        if (config != null && config.snoozeEnabled) {
-          val minutes = intent.getIntExtra("minutes", config.snoozeMinutes)
-          require(minutes in 1..60)
-          AlarmScheduler(this).schedule(config.copy(triggerAt = System.currentTimeMillis() + minutes * 60000L, snoozed = true))
-          store.acknowledge(listOf(config.id))
-          store.setActive(store.active().filter { it != config.id }); store.clearRinging(config.id)
-        }
-      }
+    }
+    FaceWashAttempts(this).current() // Cancel any abandoned occurrence's timeout.
+    if (intent?.action == WASH_CHANGED && playingId != null &&
+      store.active().firstOrNull() == playingId && store.ringing(playingId!!)?.occurrenceId == playingOccurrence) {
+      synchronized(AlarmTests.lock) { applyPlaybackPhase() }
+      changed(playingId)
+      return START_STICKY
     }
     testHandler.removeCallbacksAndMessages(null)
     for (test in store.allRinging().filter { it.isTest }) {
@@ -95,7 +116,13 @@ class AlarmPlaybackService : Service() {
     val notification = notification(this, config.id, if (config.isTest) "Test alarm · ${config.label}" else config.label,
       if (config.isTest) "Diagnostic alarm. Open to complete the challenge or stop the test." else "Tap to scan your assigned QR or barcode, or open alarm controls.")
     if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) else startForeground(NOTIFICATION_ID, notification)
-    if (playingId != active) { releaseAudio(); playingId = active; play(config) }
+    if (playingId != active || playingOccurrence != config.occurrenceId) {
+      releaseAudio(); playingId = active; playingOccurrence = config.occurrenceId
+      forceFullVolume = recoveredIds.contains(active)
+      play(config)
+      gainHandler.post(updateGain)
+    }
+    synchronized(AlarmTests.lock) { applyPlaybackPhase() }
     changed(active)
     return START_STICKY
   }
@@ -112,8 +139,23 @@ class AlarmPlaybackService : Service() {
       RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
       Uri.parse("android.resource://$packageName/${R.raw.super_alarm_fallback}")
     ).distinct()
+    setPlayerGain(AlarmGain.at(0, config.gradualVolume && !forceFullVolume, false))
     startSound(config.id, sources, attributes)
-    if (config.vibrate) {
+  }
+  private fun applyPlaybackPhase() {
+    val config = playingId?.let { store.ringing(it) } ?: return
+    val window = FaceWashAttempts(this).current()
+    val silent = window != null && window.alarmId == playingId && window.occurrenceId == playingOccurrence
+    if (silent || FaceWashAttempts(this).hasAttempted(config.occurrenceId)) forceFullVolume = true
+    setPlayerGain(AlarmGain.at(if (rampStartedAt == 0L) 0 else SystemClock.elapsedRealtime() - rampStartedAt,
+      config.gradualVolume && !forceFullVolume, silent))
+    if (silent || !config.vibrate) { if (vibrationRunning) vibrator?.cancel(); vibrationRunning = false }
+    else if (!vibrationRunning) startVibration()
+  }
+  private fun startVibration() {
+    val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
+    vibrationRunning = true
+    run {
       vibrator = if (Build.VERSION.SDK_INT >= 31) getSystemService(VibratorManager::class.java).defaultVibrator else getSystemService(Vibrator::class.java)
       if (Build.VERSION.SDK_INT >= 33) vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 400, 500, 1500), 0), VibrationAttributes.Builder().setUsage(VibrationAttributes.USAGE_ALARM).build())
       else if (Build.VERSION.SDK_INT >= 26) { @Suppress("DEPRECATION") vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 400, 500, 1500), 0), attributes) }
@@ -152,7 +194,11 @@ class AlarmPlaybackService : Service() {
       candidate.setOnPreparedListener {
         if (player === it && playingId == id) {
           soundHandler.removeCallbacks(next)
-          try { it.start(); AlarmReceiver.releaseHandoff() }
+          try {
+            if (rampStartedAt == 0L) rampStartedAt = SystemClock.elapsedRealtime()
+            synchronized(AlarmTests.lock) { applyPlaybackPhase() }
+            it.start(); AlarmReceiver.releaseHandoff()
+          }
           catch (error: Exception) { next.run() }
         }
       }
@@ -167,8 +213,8 @@ class AlarmPlaybackService : Service() {
   }
   private fun releaseAudio() {
     soundHandler.removeCallbacksAndMessages(null)
-    gainHandler.removeCallbacks(restoreGain)
-    playerGain = 1f
+    gainHandler.removeCallbacks(updateGain)
+    playerGain = 1f; rampStartedAt = 0L; forceFullVolume = false; vibrationRunning = false; playingOccurrence = null
     player?.release(); player = null; vibrator?.cancel(); vibrator = null; playingId = null
     if (Build.VERSION.SDK_INT >= 26) focus?.let { getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }
     focus = null
@@ -184,7 +230,7 @@ class AlarmPlaybackService : Service() {
     const val STOP = "expo.modules.alarmclock.STOP"
     const val SNOOZE = "expo.modules.alarmclock.SNOOZE"
     const val CHANGED = "expo.modules.alarmclock.CHANGED"
-    const val FACE_WASH_GAIN = "expo.modules.alarmclock.FACE_WASH_GAIN"
+    const val WASH_CHANGED = "expo.modules.alarmclock.WASH_CHANGED"
     private const val CHANNEL = "super-alarm-ringing-v1"
     private const val NOTIFICATION_ID = 7100
     private fun createChannel(context: Context) {

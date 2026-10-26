@@ -21,6 +21,7 @@ class AlarmTests(private val context: Context) {
     check(config.isTest && config.id.startsWith("test:")) { "Only a test occurrence can be stopped here." }
     AlarmScheduler(context).cancel(id)
     store.clearRinging(id)
+    FaceWashAttempts(context).current()
     store.acknowledge(listOf(id))
     true
   }

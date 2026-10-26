@@ -10,6 +10,7 @@ type AlarmRow = {
   vibrate: number;
   snooze_enabled: number;
   snooze_minutes: number;
+  gradual_volume: number;
   ringtone_uri: string | null;
   ringtone_name: string;
   qr_required: number;
@@ -36,6 +37,7 @@ export async function listAlarms(): Promise<Alarm[]> {
     vibrate: !!row.vibrate,
     snoozeEnabled: !!row.snooze_enabled,
     snoozeMinutes: row.snooze_minutes,
+    gradualVolume: !!row.gradual_volume,
     ringtoneUri: row.ringtone_uri,
     ringtoneName: row.ringtone_name,
     qrRequired: !!row.qr_required,
@@ -66,7 +68,7 @@ export async function writeAlarm(alarm: Alarm) {
       }
     }
     await tx.runAsync(
-      `INSERT INTO alarms (id,hour,minute,label,enabled,repeat_days_json,vibrate,snooze_enabled,snooze_minutes,qr_required,created_at,updated_at,face_wash_enabled,face_wash_required_cycles,ringtone_uri,ringtone_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET hour=excluded.hour,minute=excluded.minute,label=excluded.label,enabled=excluded.enabled,repeat_days_json=excluded.repeat_days_json,vibrate=excluded.vibrate,snooze_enabled=excluded.snooze_enabled,snooze_minutes=excluded.snooze_minutes,qr_required=excluded.qr_required,updated_at=excluded.updated_at,face_wash_enabled=excluded.face_wash_enabled,face_wash_required_cycles=excluded.face_wash_required_cycles,ringtone_uri=excluded.ringtone_uri,ringtone_name=excluded.ringtone_name`,
+      `INSERT INTO alarms (id,hour,minute,label,enabled,repeat_days_json,vibrate,snooze_enabled,snooze_minutes,qr_required,created_at,updated_at,face_wash_enabled,face_wash_required_cycles,ringtone_uri,ringtone_name,gradual_volume) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET hour=excluded.hour,minute=excluded.minute,label=excluded.label,enabled=excluded.enabled,repeat_days_json=excluded.repeat_days_json,vibrate=excluded.vibrate,snooze_enabled=excluded.snooze_enabled,snooze_minutes=excluded.snooze_minutes,qr_required=excluded.qr_required,updated_at=excluded.updated_at,face_wash_enabled=excluded.face_wash_enabled,face_wash_required_cycles=excluded.face_wash_required_cycles,ringtone_uri=excluded.ringtone_uri,ringtone_name=excluded.ringtone_name,gradual_volume=excluded.gradual_volume`,
       alarm.id,
       alarm.hour,
       alarm.minute,
@@ -83,6 +85,7 @@ export async function writeAlarm(alarm: Alarm) {
       alarm.faceWashRequiredCycles,
       alarm.ringtoneUri ?? null,
       alarm.ringtoneUri ? alarm.ringtoneName : 'System default',
+      +(alarm.gradualVolume ?? false),
     );
     await tx.runAsync('DELETE FROM alarm_qr WHERE alarm_id = ?', alarm.id);
     for (const id of alarm.qrIds)

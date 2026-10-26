@@ -14,6 +14,7 @@ const migrations = [
   `ALTER TABLE alarms ADD COLUMN ringtone_uri TEXT;
    ALTER TABLE alarms ADD COLUMN ringtone_name TEXT NOT NULL DEFAULT 'System default';
    ALTER TABLE saved_qr ADD COLUMN format TEXT NOT NULL DEFAULT 'qr';`,
+  `ALTER TABLE alarms ADD COLUMN gradual_volume INTEGER NOT NULL DEFAULT 0 CHECK(gradual_volume IN (0,1));`,
 ];
 export function db() {
   database ??= (async () => {
