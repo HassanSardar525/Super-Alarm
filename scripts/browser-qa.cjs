@@ -91,7 +91,7 @@ let browser, page;
   await page.reload();
   await expect(page.getByRole('button', { name: /^Edit Morning,/ })).toBeVisible();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Ring in 10s', exact: true }).click();
+  await page.getByRole('button', { name: 'Test alarm now', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Scan code to stop', exact: true })).toBeVisible({
     timeout: 15000,
   });

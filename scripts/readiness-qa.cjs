@@ -197,6 +197,7 @@ let browser, page;
     await expect(page.getByText('QR detected', { exact: true })).toBeVisible({ timeout: 30000 });
     await page.getByRole('textbox').fill('Assigned tag');
     await button('Save').click();
+    await expect(page.getByText('Assigned tag', { exact: true })).toBeVisible();
     await button('Go back').click();
     await button('Create alarm').first().click();
     await page.getByRole('textbox').fill('Scan source');
