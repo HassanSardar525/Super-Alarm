@@ -29,6 +29,16 @@ import {
 } from '../features/face-wash/config';
 import { assertDismissalAllowed } from '../features/face-wash/dismissal';
 import {
+  ALARM_TEST_KEY,
+  assertTestIdentity,
+  createAlarmTest,
+  readAlarmTest,
+  resolveActiveAlarm,
+  testNativeConfig,
+  type AlarmTestSession,
+} from '../features/alarms/test-session';
+import { submitAlarmTest } from '../services/alarm-test.service';
+import {
   INITIAL_STOPWATCH,
   INITIAL_TIMER,
   type Alarm,
@@ -50,6 +60,12 @@ type Store = {
   mode: ThemeMode;
   onboarding: boolean;
   activeId: string | null;
+  activeAlarm: Alarm | undefined;
+  activeCodes: SavedQR[];
+  activeFaceWashConfig: FaceWashConfig;
+  testSession: AlarmTestSession | null;
+  isActiveTest: boolean;
+  stopTest(expectedId: string): Promise<void>;
   scheduledAt: Record<string, number>;
   refresh(): Promise<void>;
   saveAlarm(alarm: Alarm): Promise<void>;
@@ -83,6 +99,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [mode, updateMode] = useState<ThemeMode>('system'),
     [onboarding, setOnboarding] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [testSession, setTestSession] = useState<AlarmTestSession | null>(null);
+  const hasTest = testSession !== null;
+  const testRef = useRef<AlarmTestSession | null>(null);
+  const rememberTest = useCallback((session: AlarmTestSession | null) => {
+    testRef.current = session;
+    setTestSession(session);
+  }, []);
   const [faceWashCapability, setFaceWashCapability] = useState(UNTESTED_FACE_WASH);
   const [faceWashConfig, updateFaceWashConfig] = useState<FaceWashConfig>({
     ...FACE_WASH_DEFAULTS,
@@ -92,12 +115,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     stage: 'ringing',
   });
   const dismissalRef = useRef(dismissal);
-  const transition = (id: string | null, stage: AlarmDismissStage) => {
+  const transition = useCallback((id: string | null, stage: AlarmDismissStage) => {
     dismissalRef.current = { id, stage };
     setDismissal({ id, stage });
-  };
+  }, []);
   const [scheduledAt, setScheduledAt] = useState<Record<string, number>>({});
   const current = useRef({ alarms, timer, activeId });
+  const updateActive = useCallback((id: string | null) => {
+    current.current.activeId = id;
+    setActiveId(id);
+  }, []);
   useLayoutEffect(() => {
     current.current = { alarms, timer, activeId };
   }, [alarms, timer, activeId]);
@@ -120,7 +147,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setQRs(codes);
     setScheduledAt(scheduled);
   }, []);
+  const syncTestSession = useCallback(async () => {
+    const saved = await getState<unknown>(ALARM_TEST_KEY, null);
+    let session = readAlarmTest(saved);
+    if (nativeAlarm && typeof nativeAlarm.getTestAlarm === 'function') {
+      const nativeTest = await nativeAlarm.getTestAlarm();
+      if (
+        nativeTest &&
+        (!session || nativeTest.id !== session.id || session.expiresAt <= Date.now())
+      )
+        await nativeAlarm.stopTestAlarm(nativeTest.id);
+      if (!nativeTest || nativeTest.id !== session?.id) session = null;
+    } else if (nativeAlarm) session = null;
+    if (session && session.expiresAt <= Date.now()) session = null;
+    if (!session && saved != null) {
+      await setState(ALARM_TEST_KEY, null);
+      if (!nativeAlarm) {
+        const preview = await getState<string | null>('previewActive', null);
+        if (preview?.startsWith('test:')) {
+          await setState('previewActive', null);
+          updateActive(null);
+        }
+      }
+    }
+    if (!nativeAlarm && !session) {
+      const preview = await getState<string | null>('previewActive', null);
+      if (preview?.startsWith('test:')) {
+        await setState('previewActive', null);
+        updateActive(null);
+      }
+    }
+    rememberTest(session);
+  }, [rememberTest, updateActive]);
   const reconcileConsumed = useCallback(async () => {
+    await syncTestSession();
     if (!nativeAlarm) return;
     const consumed = await nativeAlarm.getConsumedAlarmIds();
     for (const alarm of await repository.listAlarms())
@@ -128,8 +188,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await repository.writeAlarm({ ...alarm, enabled: false });
     await nativeAlarm.acknowledgeConsumed(consumed);
     await refresh();
-    setActiveId(await nativeAlarm.getActiveAlarm());
-  }, [refresh]);
+    updateActive(await nativeAlarm.getActiveAlarm());
+  }, [refresh, syncTestSession, updateActive]);
+  const finishTest = useCallback(
+    async (expectedId: string, quiet = false) => {
+      assertTestIdentity(testRef.current, expectedId);
+      if (nativeAlarm) {
+        await nativeAlarm.stopTestAlarm(expectedId);
+        updateActive(await nativeAlarm.getActiveAlarm());
+      } else if ((await getState<string | null>('previewActive', null)) === expectedId) {
+        await setState('previewActive', null);
+        updateActive(null);
+      }
+      await setState(ALARM_TEST_KEY, null);
+      rememberTest(null);
+      if (dismissalRef.current.id === expectedId) transition(null, 'ringing');
+      if (!quiet) showNotice({ message: 'Test alarm stopped', icon: 'alarm-check' });
+    },
+    [rememberTest, transition, updateActive],
+  );
   useEffect(() => {
     void (async () => {
       try {
@@ -162,7 +239,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setOnboarding(onboarded);
         setFaceWashCapability(capability);
         updateFaceWashConfig(normalizeFaceWashConfig(detectionConfig));
-        if (!nativeAlarm) setActiveId(previewActive);
+        if (!nativeAlarm) updateActive(previewActive);
         // Permission revocation must not prevent opening settings to repair access.
         try {
           await alarmService.reconcile(all);
@@ -178,7 +255,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setError(messageOf(err));
       }
     })();
-  }, [reconcileConsumed]);
+  }, [reconcileConsumed, updateActive]);
   useEffect(() => {
     if (!ready) return;
     const sub = AppState.addEventListener('change', (state) => {
@@ -193,13 +270,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [ready, reconcileConsumed, serial]);
   useEffect(() => {
-    if (!ready || nativeAlarm) return;
+    if (!ready || (nativeAlarm && !hasTest)) return;
     let checking = false;
     const tick = async () => {
-      if (checking || AppState.currentState !== 'active' || current.current.activeId) return;
+      if (checking || AppState.currentState !== 'active') return;
       checking = true;
       try {
         await serial(async () => {
+          const session = testRef.current;
+          if (session && session.expiresAt <= Date.now()) await finishTest(session.id, true);
+          if (nativeAlarm) return;
+          if (current.current.activeId && current.current.activeId !== testRef.current?.id) return;
           const schedules = await getState<alarmService.PreviewSchedule>('previewSchedule', {});
           const due = Object.entries(schedules).find(
             ([id, item]) =>
@@ -207,6 +288,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               current.current.alarms.some((a) => a.id === id && a.enabled),
           );
           if (due) {
+            if (testRef.current) await finishTest(testRef.current.id, true);
             const [id] = due;
             const alarm = current.current.alarms.find((a) => a.id === id)!;
             if (alarm.repeatDays.length)
@@ -217,13 +299,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             }
             await setState('previewSchedule', schedules);
             await setState('previewActive', id);
-            setActiveId(id);
+            updateActive(id);
             await refresh();
           } else if (
             current.current.timer.targetEnd &&
             current.current.timer.targetEnd <= Date.now() &&
             !current.current.timer.finished
           ) {
+            if (testRef.current) await finishTest(testRef.current.id, true);
             const finished = {
               ...current.current.timer,
               remaining: 0,
@@ -233,7 +316,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             await setState('timer', finished);
             updateTimer(finished);
             await setState('previewActive', '__timer__');
-            setActiveId('__timer__');
+            updateActive('__timer__');
+          } else if (
+            !current.current.activeId &&
+            testRef.current &&
+            testRef.current.triggerAt <= Date.now()
+          ) {
+            await setState('previewActive', testRef.current.id);
+            updateActive(testRef.current.id);
           }
         });
       } catch (err) {
@@ -246,7 +336,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       void tick();
     }, 500);
     return () => clearInterval(interval);
-  }, [ready, refresh, serial]);
+  }, [ready, refresh, serial, finishTest, updateActive, hasTest]);
   const stopActive = async (
     method: 'normal' | 'qr' | 'face_wash' | 'emergency' = 'normal',
     expectedId?: string,
@@ -254,18 +344,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const id = current.current.activeId;
     if (!id) return;
     if (expectedId && id !== expectedId) throw new Error('The active alarm has changed.');
-    const alarm = current.current.alarms.find((a) => a.id === id.replace(/^test:/, ''));
+    const alarm = resolveActiveAlarm(id, current.current.alarms, testRef.current);
     assertDismissalAllowed(
       alarm,
       method,
       dismissalRef.current.id === id ? dismissalRef.current.stage : 'ringing',
     );
-    if (nativeAlarm) {
+    if (testRef.current?.id === id) {
+      await finishTest(id, true);
+    } else if (nativeAlarm) {
       await nativeAlarm.stopAlarm(id);
       await reconcileConsumed();
     } else {
       await setState('previewActive', null);
-      setActiveId(null);
+      updateActive(null);
     }
     transition(id, method === 'emergency' ? 'emergency_dismissed' : 'completed');
     if (id === '__timer__') {
@@ -295,10 +387,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     mode,
     onboarding,
     activeId,
+    activeAlarm: resolveActiveAlarm(activeId, alarms, testSession),
+    activeCodes: testSession?.id === activeId ? testSession.codes : qrs,
+    activeFaceWashConfig:
+      testSession?.id === activeId ? testSession.faceWashConfig : faceWashConfig,
+    testSession,
+    isActiveTest: !!testSession && testSession.id === activeId,
+    stopTest: (expectedId) => serial(() => finishTest(expectedId)),
     dismissStage:
       dismissal.id === activeId
         ? dismissal.stage
-        : alarms.find((a) => a.id === activeId?.replace(/^test:/, ''))?.qrRequired
+        : resolveActiveAlarm(activeId, alarms, testSession)?.qrRequired
           ? 'qr_required'
           : 'ringing',
     faceWashCapability,
@@ -324,8 +423,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       serial(async () => {
         const id = current.current.activeId;
         if (id !== expectedId) throw new Error('The active alarm has changed.');
-        const alarm = current.current.alarms.find((a) => a.id === id?.replace(/^test:/, ''));
-        if (!id || !alarm || !matchingQR(hash, alarm.qrIds, await repository.listQRs()))
+        const alarm = resolveActiveAlarm(id, current.current.alarms, testRef.current);
+        const codes =
+          testRef.current?.id === id ? testRef.current.codes : await repository.listQRs();
+        if (!id || !alarm || !matchingQR(hash, alarm.qrIds, codes))
           throw new Error('Scan a QR code or barcode assigned to this alarm.');
         if (alarm.faceWashEnabled) {
           transition(id, 'face_wash_required');
@@ -356,7 +457,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       serial(async () => {
         const alarm = (await repository.listAlarms()).find((item) => item.id === id);
         if (!alarm) throw new Error('This alarm has already been deleted.');
-        if (current.current.activeId?.replace(/^test:/, '') === id)
+        if (current.current.activeId === id)
           throw new Error('Dismiss the ringing alarm before deleting it.');
         const triggerAt = (await alarmService.scheduledTimes())[id];
         await alarmService.deleteAlarm(id);
@@ -450,15 +551,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     stopActive: (method, expectedId) => serial(() => stopActive(method, expectedId)),
     snoozeActive: () =>
       serial(async () => {
+        if (testRef.current?.id === current.current.activeId)
+          throw new Error('Snooze is disabled for test alarms.');
         const id = current.current.activeId,
-          alarm = current.current.alarms.find((a) => a.id === id?.replace(/^test:/, ''));
+          alarm = current.current.alarms.find((a) => a.id === id);
         if (!id || !alarm?.snoozeEnabled) throw new Error('Snooze is unavailable.');
         transition(null, 'ringing');
         if (nativeAlarm) {
           await nativeAlarm.snoozeAlarm(id, alarm.snoozeMinutes);
           if (!id.startsWith('test:')) await repository.writeAlarm({ ...alarm, enabled: true });
           await refresh();
-          setActiveId(await nativeAlarm.getActiveAlarm());
+          updateActive(await nativeAlarm.getActiveAlarm());
         } else {
           await repository.writeAlarm({ ...alarm, enabled: true });
           const schedules = await getState<alarmService.PreviewSchedule>('previewSchedule', {});
@@ -469,30 +572,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           };
           await setState('previewSchedule', schedules);
           await setState('previewActive', null);
-          setActiveId(null);
+          updateActive(null);
           await refresh();
         }
         showNotice({ message: `Snoozed for ${alarm.snoozeMinutes} min`, icon: 'alarm-snooze' });
       }),
     testAlarm: (seconds, id) =>
       serial(async () => {
-        if (!__DEV__) throw new Error('Test alarms are available only in development.');
-        const alarm = current.current.alarms.find((a) => a.id === id);
+        if (testRef.current || current.current.activeId)
+          throw new Error('Stop the current alarm or test before starting another test.');
+        const alarm = (await repository.listAlarms()).find((a) => a.id === id);
         if (!alarm) throw new Error('Create an alarm first.');
         if (nativeAlarm) {
-          const { nativeConfig } = await import('../native/AlarmClockModule');
-          await nativeAlarm.scheduleAlarm({
-            ...nativeConfig(alarm, Date.now() + seconds * 1000),
-            id: `test:${id}`,
-            repeatDays: [],
-          });
-        } else {
-          await repository.writeAlarm({ ...alarm, enabled: true });
-          const schedules = await getState<alarmService.PreviewSchedule>('previewSchedule', {});
-          schedules[id] = { target: Date.now() + seconds * 1000, revision: alarm.updatedAt };
-          await setState('previewSchedule', schedules);
-          await refresh();
+          if (typeof nativeAlarm.startTestAlarm !== 'function')
+            throw new Error('Install the updated Android build to test alarms.');
+          if ((await nativeAlarm.getActiveAlarm()) || (await nativeAlarm.getTestAlarm()))
+            throw new Error('An alarm or test is already running.');
         }
+        const config = normalizeFaceWashConfig(
+          await getState(FACE_WASH_CONFIG_KEY, FACE_WASH_DEFAULTS),
+        );
+        const session = createAlarmTest(
+          `test:${Crypto.randomUUID()}`,
+          alarm,
+          await repository.listQRs(),
+          config,
+          Date.now(),
+          seconds,
+        );
+        await submitAlarmTest(session, {
+          persist: async (next) => {
+            await setState(ALARM_TEST_KEY, next);
+            rememberTest(next);
+          },
+          schedule: async (test) => {
+            if (nativeAlarm) await nativeAlarm.startTestAlarm(testNativeConfig(test));
+          },
+          cancel: async (testId) => {
+            if (nativeAlarm) await nativeAlarm.stopTestAlarm(testId);
+          },
+        });
       }),
   };
   return <Context.Provider value={value}>{children}</Context.Provider>;

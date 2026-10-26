@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import type { NativeAlarmConfig } from '../features/alarms/native-config';
+import type { AlarmReadiness } from '../features/alarms/readiness';
 export {
   nativeConfig,
   timerConfig,
@@ -8,6 +9,13 @@ export {
 } from '../features/alarms/native-config';
 
 type AlarmModule = {
+  getAlarmReadiness(): Promise<AlarmReadiness>;
+  openAlarmSettings(
+    target: 'sound' | 'background' | 'battery' | 'power' | 'channel',
+  ): Promise<void>;
+  startTestAlarm(config: NativeAlarmConfig): Promise<void>;
+  stopTestAlarm(id: string): Promise<void>;
+  getTestAlarm(): Promise<{ id: string; triggerAt: number; testExpiresAt: number } | null>;
   pickAlarmTone(existingUri: string | null): Promise<{ uri: string | null; name: string } | null>;
   scheduleAlarm(config: NativeAlarmConfig): Promise<void>;
   cancelAlarm(id: string): Promise<void>;

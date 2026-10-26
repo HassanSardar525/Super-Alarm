@@ -54,7 +54,15 @@ class AlarmScheduler(private val context: Context) {
     }
   }
   fun restore(timeChanged: Boolean) {
+    // Diagnostic tests never survive reboot/update or clock changes.
+    AlarmTests(context).cleanup(discardAll = true)
     for (config in store.all()) {
+      if (config.isTest) {
+        // A clock change must not turn an expired/past test into tomorrow's alarm.
+        if (config.testExpiresAt <= System.currentTimeMillis() || config.triggerAt <= System.currentTimeMillis()) AlarmTests(context).stop(config.id)
+        else schedule(config)
+        continue
+      }
       val now = System.currentTimeMillis()
       if (config.kind == "timer" || config.snoozed) {
         if (config.triggerAt > now) schedule(config) else { store.remove(config.id); store.markConsumed(config.id) }

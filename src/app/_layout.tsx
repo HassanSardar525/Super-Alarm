@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useColorScheme, View } from 'react-native';
 import { Stack, router, usePathname, ThemeProvider, DarkTheme, DefaultTheme } from 'expo-router';
 import * as SystemUI from 'expo-system-ui';
@@ -16,6 +16,7 @@ function AppShell() {
   const system = useColorScheme(),
     pathname = usePathname();
   const dark = mode === 'system' ? system === 'dark' : mode === 'dark';
+  const previousActive = useRef<string | null>(null);
   const theme = useMemo(() => makeTheme(dark), [dark]);
   const navigationTheme = useMemo(() => {
     const base = dark ? DarkTheme : DefaultTheme;
@@ -38,6 +39,22 @@ function AppShell() {
   }, [theme.colors.background]);
   useEffect(() => {
     if (!ready) return;
+    const changedOccurrence = !!previousActive.current && previousActive.current !== activeId;
+    previousActive.current = activeId;
+    const alarmScreen = [
+      '/alarm/ringing',
+      '/qr/scan',
+      '/alarm/face-wash',
+      '/alarm/emergency',
+    ].includes(pathname);
+    if (activeId && changedOccurrence) {
+      router.replace('/alarm/ringing');
+      return;
+    }
+    if (!activeId && alarmScreen) {
+      router.replace('/');
+      return;
+    }
     if (
       activeId &&
       pathname !== '/alarm/ringing' &&

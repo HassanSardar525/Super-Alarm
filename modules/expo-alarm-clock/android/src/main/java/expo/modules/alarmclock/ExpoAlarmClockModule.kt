@@ -95,7 +95,18 @@ class ExpoAlarmClockModule : Module() {
         }
       }
     }
-    AsyncFunction("scheduleAlarm") { data: Map<String, Any?> -> scheduler.schedule(AlarmConfig.fromJson(JSONObject(data))) }
+    AsyncFunction("getAlarmReadiness") { AlarmReadiness(context).snapshot() }
+    AsyncFunction("openAlarmSettings") { target: String -> AlarmReadiness(context).open(target) }
+    AsyncFunction("startTestAlarm") { data: Map<String, Any?> -> AlarmTests(context).start(AlarmConfig.fromJson(JSONObject(data))) }
+    AsyncFunction("stopTestAlarm") { id: String -> AlarmTests(context).stop(id); Unit }
+    AsyncFunction("getTestAlarm") {
+      AlarmTests(context).current()?.let { mapOf("id" to it.id, "triggerAt" to it.triggerAt, "testExpiresAt" to it.testExpiresAt) }
+    }
+    AsyncFunction("scheduleAlarm") { data: Map<String, Any?> ->
+      val config = AlarmConfig.fromJson(JSONObject(data))
+      require(!config.isTest && !config.id.startsWith("test:")) { "Use the isolated test alarm operation." }
+      scheduler.schedule(config)
+    }
     AsyncFunction("cancelAlarm") { id: String -> scheduler.cancel(id) }
     AsyncFunction("setFaceWashQuiet") { id: String, quiet: Boolean -> faceWashGain(id, quiet) }
     AsyncFunction("rescheduleAll") { data: List<Map<String, Any?>> -> scheduler.reconcile(data.map { AlarmConfig.fromJson(JSONObject(it)) }) }
@@ -124,9 +135,7 @@ class ExpoAlarmClockModule : Module() {
     AsyncFunction("canUseFullScreenIntent") { Build.VERSION.SDK_INT < 34 || context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent() }
     AsyncFunction("requestFullScreenIntentPermission") { if (Build.VERSION.SDK_INT >= 34) settings(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT) }
     AsyncFunction("notificationsAllowed") {
-      val manager = context.getSystemService(NotificationManager::class.java)
-      val channelAllowed = Build.VERSION.SDK_INT < 26 || manager.getNotificationChannel("super-alarm-ringing-v1")?.importance != NotificationManager.IMPORTANCE_NONE
-      manager.areNotificationsEnabled() && channelAllowed && (Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+      AlarmReadiness(context).notificationsAllowed() && AlarmReadiness(context).channelAllowed()
     }
     AsyncFunction("requestNotificationPermission") {
       val activity = appContext.currentActivity ?: error("Activity unavailable")

@@ -5,7 +5,11 @@ import { useCameraPermissions } from 'expo-camera';
 import { Button, Icon, Text, useTheme } from 'react-native-paper';
 import { Card, Header, Screen, styles } from './common';
 import { FaceWashCamera, nativeFaceWash } from '../native/FaceWashModule';
-import { faceWashSessionConfig, type FaceWashEvent } from '../features/face-wash/config';
+import {
+  faceWashSessionConfig,
+  type FaceWashEvent,
+  type FaceWashConfig,
+} from '../features/face-wash/config';
 import { messageOf, useApp } from '../store/AppProvider';
 import { nativeAlarm } from '../native/AlarmClockModule';
 
@@ -32,17 +36,24 @@ export function FaceWashSession({
   onCancel,
   onEmergency,
   alarmId,
+  savedConfig,
+  onStopTest,
 }: {
   alarm?: boolean;
   onSuccess(): Promise<void>;
   onCancel(): void;
   onEmergency?: () => void;
   alarmId?: string;
+  savedConfig?: FaceWashConfig;
+  onStopTest?: () => Promise<void>;
 }) {
   const theme = useTheme();
   const app = useApp();
   // Freeze settings for this attempt; changes apply to the next test/challenge.
-  const [config] = useState(() => faceWashSessionConfig(app.faceWashConfig, __DEV__));
+  const [config] = useState(() =>
+    faceWashSessionConfig(savedConfig ?? app.faceWashConfig, __DEV__),
+  );
+  const [stoppingTest, setStoppingTest] = useState(false);
   const { requiredCycles } = config;
   const focused = useIsFocused();
   const [permission, requestPermission, refreshPermission] = useCameraPermissions();
@@ -147,6 +158,28 @@ export function FaceWashSession({
   return (
     <Screen scroll>
       <Header title={alarm ? 'Face Wash Challenge' : 'Face Wash Test'} />
+      {onStopTest && (
+        <>
+          <Text style={{ color: theme.colors.primary }}>Test alarm</Text>
+          <Button
+            mode="outlined"
+            disabled={stoppingTest}
+            loading={stoppingTest}
+            onPress={() => {
+              setStoppingTest(true);
+              setDone(true); // Release the preview and audio-gain lease before stopping native playback.
+              void onStopTest()
+                .catch((e) => {
+                  setError(messageOf(e));
+                  setDone(false);
+                })
+                .finally(() => setStoppingTest(false));
+            }}
+          >
+            Stop Test
+          </Button>
+        </>
+      )}
       {alarm && (
         <Button mode="outlined" icon="lifebuoy" onPress={onEmergency}>
           Emergency Dismiss

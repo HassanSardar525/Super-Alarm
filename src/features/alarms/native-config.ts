@@ -14,6 +14,8 @@ export type NativeAlarmConfig = {
   ringtoneUri: string | null;
   kind: 'alarm' | 'timer';
   revision: number;
+  isTest?: boolean;
+  testExpiresAt?: number;
 };
 
 export function nativeConfig(alarm: Alarm, triggerAt = nextOccurrence(alarm)): NativeAlarmConfig {

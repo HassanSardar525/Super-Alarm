@@ -28,6 +28,19 @@ import {
 import { nativeConfig, timerConfig } from '../src/features/alarms/native-config';
 import { consumeFaceWashEnable, requestFaceWashEnable } from '../src/features/face-wash/editor';
 import {
+  readinessRows,
+  readinessSummary,
+  type AlarmReadiness,
+} from '../src/features/alarms/readiness';
+import {
+  assertTestIdentity,
+  createAlarmTest,
+  readAlarmTest,
+  resolveActiveAlarm,
+  testNativeConfig,
+} from '../src/features/alarms/test-session';
+import { submitAlarmTest } from '../src/services/alarm-test.service';
+import {
   FACE_WASH_MODEL_VERSION,
   FACE_WASH_DEFAULTS,
   normalizeFaceWashConfig,
@@ -41,6 +54,203 @@ import { createNoticeQueue } from '../src/services/notice-queue';
 const local = (year: number, month: number, day: number, hour: number, minute = 0) =>
   new Date(year, month - 1, day, hour, minute).getTime();
 const alarm = (days: RepeatDay[] = []) => ({ hour: 7, minute: 0, repeatDays: days });
+
+const testSource: Alarm = {
+  id: 'source',
+  hour: 7,
+  minute: 15,
+  label: 'Test source',
+  enabled: false,
+  repeatDays: [1, 2, 3, 4, 5],
+  vibrate: true,
+  snoozeEnabled: true,
+  snoozeMinutes: 10,
+  ringtoneUri: 'content://media/internal/audio/media/4',
+  ringtoneName: 'Morning tone',
+  qrRequired: true,
+  qrIds: ['bathroom'],
+  faceWashEnabled: true,
+  faceWashRequiredCycles: 3,
+  createdAt: 10,
+  updatedAt: 20,
+};
+const readyPhone: AlarmReadiness = {
+  exactAllowed: true,
+  notificationsAllowed: true,
+  channelAllowed: true,
+  fullScreenAllowed: true,
+  alarmVolume: { current: 5, max: 10, muted: false },
+  backgroundRestricted: false,
+  batteryOptimized: false,
+  powerSaveMode: false,
+};
+test('readiness distinguishes failures, advisory restrictions, and unavailable queries', () => {
+  assert.equal(readinessSummary(readinessRows(readyPhone, true)), 'Checks passed');
+  assert.equal(readinessSummary(readinessRows(null, 'unused')), 'Unavailable');
+  for (const key of ['exactAllowed', 'notificationsAllowed', 'channelAllowed'] as const) {
+    assert.equal(
+      readinessSummary(readinessRows({ ...readyPhone, [key]: false }, 'unused')),
+      'Needs attention',
+    );
+    assert.equal(
+      readinessSummary(readinessRows({ ...readyPhone, [key]: null }, 'unused')),
+      'Unavailable',
+    );
+  }
+  for (const patch of [
+    { fullScreenAllowed: false },
+    { backgroundRestricted: true },
+    { batteryOptimized: true },
+    { powerSaveMode: true },
+  ])
+    assert.equal(
+      readinessSummary(readinessRows({ ...readyPhone, ...patch }, 'unused')),
+      'Review recommended',
+    );
+  assert.equal(readinessSummary(readinessRows(readyPhone, false)), 'Needs attention');
+  assert.equal(readinessSummary(readinessRows(readyPhone, null)), 'Unavailable');
+  assert.ok(!readinessRows(readyPhone, 'unused').some((row) => row.key === 'camera'));
+});
+test('readiness uses alarm volume, rejects invalid readings, and never treats mute as success', () => {
+  const volume = (current: number, max = 10, muted = false) =>
+    readinessRows({ ...readyPhone, alarmVolume: { current, max, muted } }, 'unused').find(
+      (row) => row.key === 'volume',
+    )!;
+  assert.equal(volume(0).status, 'Needs attention');
+  assert.equal(volume(5, 10, true).status, 'Needs attention');
+  assert.equal(volume(5).status, 'Checks passed');
+  assert.match(volume(5).detail, /50%/);
+  for (const [current, max] of [
+    [0, 0],
+    [NaN, 10],
+    [1, NaN],
+    [-1, 10],
+    [11, 10],
+  ])
+    assert.equal(volume(current, max).status, 'Unavailable');
+});
+test('test occurrences snapshot settings without enabling, modifying or rescheduling the source', () => {
+  const source = structuredClone(testSource),
+    library = [
+      { id: 'bathroom', name: 'Soap', format: 'ean13', payloadHash: 'hash', createdAt: 1 },
+    ];
+  const config = { ...FACE_WASH_DEFAULTS, requiredCycles: 5 };
+  const session = createAlarmTest('test:unique', source, library, config, 1000);
+  assert.deepEqual(source, testSource);
+  assert.equal(source.enabled, false);
+  assert.equal(session.triggerAt, 4000);
+  assert.equal(session.expiresAt, 124000);
+  assert.equal(session.alarm.ringtoneUri, source.ringtoneUri);
+  assert.equal(session.alarm.vibrate, true);
+  assert.deepEqual(session.alarm.repeatDays, []);
+  assert.equal(session.alarm.snoozeEnabled, false);
+  assert.equal(session.alarm.faceWashRequiredCycles, 5);
+  source.qrIds.length = 0;
+  library[0].payloadHash = 'changed';
+  config.requiredCycles = 8;
+  assert.equal(session.codes[0].payloadHash, 'hash');
+  assert.deepEqual(session.alarm.qrIds, ['bathroom']);
+  assert.equal(session.faceWashConfig.requiredCycles, 5);
+  const native = testNativeConfig(session);
+  assert.equal(native.id, 'test:unique');
+  assert.equal(native.isTest, true);
+  assert.equal(native.testExpiresAt, 124000);
+  assert.equal(native.ringtoneUri, testSource.ringtoneUri);
+});
+test('test session recovery retains identity, challenge settings and code hashes', () => {
+  const session = createAlarmTest(
+    'test:recover',
+    testSource,
+    [{ id: 'bathroom', name: 'Soap', format: 'ean13', payloadHash: 'hash', createdAt: 1 }],
+    FACE_WASH_DEFAULTS,
+    1000,
+  );
+  const recovered = readAlarmTest(JSON.parse(JSON.stringify(session)))!;
+  assert.deepEqual(recovered, session);
+  assert.equal(resolveActiveAlarm(recovered.id, [], recovered)?.id, recovered.id);
+  assert.equal(resolveActiveAlarm('source', [testSource], recovered), testSource);
+  assert.doesNotThrow(() => assertTestIdentity(recovered, 'test:recover'));
+  assert.throws(() => assertTestIdentity(recovered, 'source'));
+  assert.throws(() => assertTestIdentity(recovered, 'test:stale'));
+  assert.throws(() => assertTestIdentity(null, 'test:recover'));
+  assert.equal(readAlarmTest({ ...session, expiresAt: session.expiresAt + 1 }), null);
+  assert.equal(readAlarmTest({ ...session, id: 'source' }), null);
+  assert.equal(readAlarmTest({ ...session, codes: [] }), null);
+  assert.equal(
+    readAlarmTest({ ...session, alarm: { ...session.alarm, snoozeEnabled: true } }),
+    null,
+  );
+  assert.equal(readAlarmTest({ ...session, faceWashConfig: null }), null);
+});
+test('test startup rejects missing assignments and invalid countdowns', () => {
+  assert.throws(() =>
+    createAlarmTest('test:new', { ...testSource, qrRequired: false }, [], FACE_WASH_DEFAULTS, 1000),
+  );
+  assert.throws(() => createAlarmTest('test:new', testSource, [], FACE_WASH_DEFAULTS, 1000));
+  const simple = { ...testSource, qrRequired: false, faceWashEnabled: false, qrIds: [] };
+  for (const seconds of [0, 2, 31, 3.5])
+    assert.throws(() => createAlarmTest('test:new', simple, [], FACE_WASH_DEFAULTS, 1000, seconds));
+  assert.throws(() => createAlarmTest('source', simple, [], FACE_WASH_DEFAULTS, 1000));
+});
+test('scheduling failure rolls back only the isolated test; failed cleanup retains recovery state', async () => {
+  const session = createAlarmTest(
+    'test:rollback',
+    { ...testSource, qrRequired: false, faceWashEnabled: false, qrIds: [] },
+    [],
+    FACE_WASH_DEFAULTS,
+    1000,
+  );
+  const events: string[] = [];
+  await assert.rejects(
+    submitAlarmTest(session, {
+      persist: async (value) => {
+        events.push(value ? `persist:${value.id}` : 'clear');
+      },
+      schedule: async () => {
+        events.push('schedule');
+        throw new Error('permission revoked');
+      },
+      cancel: async (id) => {
+        events.push(`cancel:${id}`);
+      },
+    }),
+    /permission revoked/,
+  );
+  assert.deepEqual(events, ['persist:test:rollback', 'schedule', 'cancel:test:rollback', 'clear']);
+  const retained: (string | null)[] = [];
+  await assert.rejects(
+    submitAlarmTest(session, {
+      persist: async (value) => {
+        retained.push(value?.id ?? null);
+      },
+      schedule: async () => {
+        throw new Error('start failed');
+      },
+      cancel: async () => {
+        throw new Error('native cleanup failed');
+      },
+    }),
+    /native cleanup failed/,
+  );
+  assert.deepEqual(retained, ['test:rollback']);
+  const beforeSchedule: string[] = [];
+  await assert.rejects(
+    submitAlarmTest(session, {
+      persist: async () => {
+        beforeSchedule.push('persist');
+        throw new Error('storage unavailable');
+      },
+      schedule: async () => {
+        beforeSchedule.push('schedule');
+      },
+      cancel: async () => {
+        beforeSchedule.push('cancel');
+      },
+    }),
+    /storage unavailable/,
+  );
+  assert.deepEqual(beforeSchedule, ['persist']);
+});
 
 test('Undo can only be claimed once and cannot run after dismissal', async () => {
   const queue = createNoticeQueue();

@@ -4,11 +4,12 @@ import { router } from 'expo-router';
 import { QRScanner } from '@/components/QRScanner';
 import { useApp } from '@/store/AppProvider';
 import { matchingQR } from '@/utils/qr';
+import { StopAlarmTest } from '@/components/StopAlarmTest';
 export default function DismissScanner() {
   const app = useApp(),
     completed = useRef(false);
-  const alarm = app.alarms.find((a) => a.id === app.activeId?.replace(/^test:/, ''));
-  const names = app.qrs
+  const alarm = app.activeAlarm;
+  const names = app.activeCodes
     .filter((q) => alarm?.qrIds.includes(q.id))
     .map((q) => q.name)
     .join(' or ');
@@ -22,7 +23,7 @@ export default function DismissScanner() {
   const detected = useCallback(
     async (hash: string) => {
       if (completed.current) return;
-      if (!alarm || !matchingQR(hash, alarm.qrIds, app.qrs))
+      if (!alarm || !matchingQR(hash, alarm.qrIds, app.activeCodes))
         throw new Error(
           `This code cannot stop this alarm. Scan ${names || 'an assigned QR code or barcode'}.`,
         );
@@ -35,6 +36,8 @@ export default function DismissScanner() {
   );
   return (
     <QRScanner
+      key={app.activeId}
+      accessory={<StopAlarmTest expectedId={app.activeId} />}
       locked
       description={`Scan ${names || 'an assigned QR code or barcode'} ${alarm?.faceWashEnabled ? 'to start Face Wash Challenge' : 'to stop your alarm'}.`}
       onClose={() => router.replace('/alarm/ringing')}

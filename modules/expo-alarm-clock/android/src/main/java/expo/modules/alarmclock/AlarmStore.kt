@@ -18,4 +18,5 @@ class AlarmStore(context: Context) {
   fun putRinging(config: AlarmConfig) { preferences.edit().putString("ringing:${config.id}", config.json().toString()).commit() }
   fun ringing(id: String): AlarmConfig? = preferences.getString("ringing:$id", null)?.let { AlarmConfig.fromJson(JSONObject(it)) }
   fun clearRinging(id: String) { preferences.edit().remove("ringing:$id").commit() }
+  fun allRinging(): List<AlarmConfig> = preferences.all.filterKeys { it.startsWith("ringing:") }.values.map { AlarmConfig.fromJson(JSONObject(it as String)) }
 }

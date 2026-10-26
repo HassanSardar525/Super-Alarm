@@ -80,6 +80,8 @@ SQLite migration 3 adds `face_wash_enabled DEFAULT 0` and `face_wash_required_cy
 
 ## Alarm dismissal and audio
 
+Settings' **Test alarm now** runs an isolated diagnostic occurrence with snapshotted alarm settings, code hashes and Face Wash tuning. Its **Stop Test** control cancels only an explicitly marked test occurrence; real alarms retain the challenge guard and ten-second emergency hold. Tests expire after two minutes without changing source-alarm schedules. See [readiness and testing](ALARM_READINESS_AND_TESTING.md).
+
 Alarm state, dismissal stage, session UI and native gesture state are separate. The provider's occurrence-scoped dismissal stage transitions from `qr_required` to `face_wash_required`, then `completed` or `emergency_dismissed`. The stage is held in memory; app restarts safely require scanning the QR again. Stale completion handlers carry the expected alarm ID and cannot stop a different queued alarm.
 
 Correct QR matching alone calls native stop only for QR-only alarms. With Face Wash enabled it advances the stage and routes to `/alarm/face-wash`. Returning to ringing offers Continue Face Wash Challenge. The camera is released before final native stop, which reuses the established audio/vibration/notification cleanup and queued-alarm reconciliation. Repeating alarms retain the existing native scheduling path, which schedules the next occurrence at firing.

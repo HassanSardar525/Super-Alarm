@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { Screen, Header, Card } from '@/components/common';
 import { useApp, reportError } from '@/store/AppProvider';
 import { success } from '@/services/feedback';
+import { StopAlarmTest } from '@/components/StopAlarmTest';
 export default function Emergency() {
   const app = useApp(),
     theme = useTheme();
@@ -55,6 +56,7 @@ export default function Emergency() {
   };
   return (
     <Screen>
+      <StopAlarmTest expectedId={app.activeId} />
       <Header title="Emergency dismiss" />
       <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
         <Card>

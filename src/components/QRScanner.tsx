@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, AppState, Linking, StyleSheet, View } from 'react-native';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { IconButton, Text, useTheme } from 'react-native-paper';
@@ -14,11 +14,13 @@ export function QRScanner({
   onClose,
   description,
   locked = false,
+  accessory,
 }: {
   onDetected: (hash: string, format: CodeFormat) => Promise<void>;
   onClose: () => void;
   description: string;
   locked?: boolean;
+  accessory?: ReactNode;
 }) {
   const [permission, requestPermission] = useCameraPermissions();
   const [torch, setTorch] = useState(false),
@@ -81,6 +83,7 @@ export function QRScanner({
   if (!permission)
     return (
       <Screen>
+        {accessory}
         <Header title="Scan code" back />
         <EmptyState icon="camera-outline" title="Preparing camera" body="Checking camera access…" />
       </Screen>
@@ -88,6 +91,7 @@ export function QRScanner({
   if (!permission.granted)
     return (
       <Screen>
+        {accessory}
         <Header title="Scan code">
           <IconButton
             icon="close"
@@ -129,6 +133,7 @@ export function QRScanner({
         />
       )}
       <Screen style={{ backgroundColor: 'transparent' }}>
+        {accessory}
         <View
           style={{
             flexDirection: 'row',

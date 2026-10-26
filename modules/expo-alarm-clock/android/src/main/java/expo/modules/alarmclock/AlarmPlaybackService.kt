@@ -31,12 +31,14 @@ class AlarmPlaybackService : Service() {
   private var playingId: String? = null
   private val gainHandler = Handler(Looper.getMainLooper())
   private val soundHandler = Handler(Looper.getMainLooper())
+  private val testHandler = Handler(Looper.getMainLooper())
   private var playerGain = 1f
   private val restoreGain = Runnable { setPlayerGain(1f) }
   private lateinit var store: AlarmStore
   override fun onCreate() { super.onCreate(); store = AlarmStore(this); createChannel(this) }
   override fun onBind(intent: Intent?): IBinder? = null
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    AlarmTests(this).cleanup()
     val id = intent?.getStringExtra("alarmId")
     if (intent?.action == FACE_WASH_GAIN) {
       // A short renewable lease: a stalled or terminated JS process cannot leave audio quiet.
@@ -50,16 +52,20 @@ class AlarmPlaybackService : Service() {
       if (playingId != null) return START_STICKY
     }
     when (intent?.action) {
-      RING -> {
+      RING -> synchronized(AlarmTests.lock) {
         val config = id?.let { store.get(it) }
-        if (config != null) {
+        if (config?.isTest == true && store.active().any { store.ringing(it)?.isTest != true }) {
+          // Real alarms/timers always take priority over a diagnostic occurrence.
+          AlarmTests(this).stop(config.id)
+        } else if (config != null) {
+          if (!config.isTest) store.allRinging().filter { it.isTest }.forEach { AlarmTests(this).stop(it.id) }
           store.putRinging(config)
           store.setActive((store.active() + config.id).distinct())
           if (config.repeatDays.isNotEmpty()) {
             try { AlarmScheduler(this).schedule(config.copy(triggerAt = config.next(), snoozed = false)) }
             catch (error: Exception) { Log.e("SuperAlarm", "Next recurrence could not be scheduled", error) }
           }
-          else { store.remove(config.id); store.markConsumed(config.id) }
+          else { store.remove(config.id); if (!config.isTest) store.markConsumed(config.id) }
         }
       }
       STOP -> { if (id != null) { store.setActive(store.active().filter { it != id }); store.clearRinging(id) } }
@@ -74,11 +80,20 @@ class AlarmPlaybackService : Service() {
         }
       }
     }
+    testHandler.removeCallbacksAndMessages(null)
+    for (test in store.allRinging().filter { it.isTest }) {
+      val testId = test.id
+      testHandler.postDelayed({
+        // The manager verifies the persisted test flag and removes only this ID.
+        AlarmTests(this).stop(testId)
+      }, (test.testExpiresAt - System.currentTimeMillis()).coerceAtLeast(0))
+    }
     val active = store.active().firstOrNull()
     if (active == null) { releaseAudio(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); changed(null); return START_NOT_STICKY }
     val config = store.ringing(active)
     if (config == null) { store.setActive(store.active().filter { it != active }); stopSelf(); return START_NOT_STICKY }
-    val notification = notification(this, config.id, config.label, "Tap to scan your assigned QR or barcode, or open alarm controls.")
+    val notification = notification(this, config.id, if (config.isTest) "Test alarm · ${config.label}" else config.label,
+      if (config.isTest) "Diagnostic alarm. Open to complete the challenge or stop the test." else "Tap to scan your assigned QR or barcode, or open alarm controls.")
     if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) else startForeground(NOTIFICATION_ID, notification)
     if (playingId != active) { releaseAudio(); playingId = active; play(config) }
     changed(active)
@@ -163,7 +178,7 @@ class AlarmPlaybackService : Service() {
     try { player?.setVolume(gain, gain) }
     catch (error: IllegalStateException) { Log.w("SuperAlarm", "Could not adjust challenge sound", error) }
   }
-  override fun onDestroy() { releaseAudio(); AlarmReceiver.releaseHandoff(); super.onDestroy() }
+  override fun onDestroy() { testHandler.removeCallbacksAndMessages(null); releaseAudio(); AlarmReceiver.releaseHandoff(); super.onDestroy() }
   companion object {
     const val RING = "expo.modules.alarmclock.RING"
     const val STOP = "expo.modules.alarmclock.STOP"

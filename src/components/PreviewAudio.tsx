@@ -3,9 +3,9 @@ import { Vibration } from 'react-native';
 import { useAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { useApp, reportError } from '../store/AppProvider';
 export function PreviewAudio() {
-  const { activeId, alarms } = useApp();
+  const { activeId, activeAlarm } = useApp();
   const player = useAudioPlayer(require('../../assets/preview-alarm.wav'));
-  const vibrate = activeId === '__timer__' || alarms.find((a) => a.id === activeId)?.vibrate;
+  const vibrate = activeId === '__timer__' || activeAlarm?.vibrate;
   useEffect(() => {
     if (!activeId) {
       player.pause();

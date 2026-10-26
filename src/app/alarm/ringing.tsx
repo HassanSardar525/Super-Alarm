@@ -5,15 +5,16 @@ import { router } from 'expo-router';
 import { Screen, ClockDisplay, Pill } from '@/components/common';
 import { useApp, reportError } from '@/store/AppProvider';
 import { useTick } from '@/hooks/useTick';
+import { StopAlarmTest } from '@/components/StopAlarmTest';
 export default function Ringing() {
   const app = useApp(),
     theme = useTheme(),
     now = useTick();
   const [busy, setBusy] = useState(false);
-  const alarm = app.alarms.find((a) => a.id === app.activeId?.replace(/^test:/, ''));
+  const alarm = app.activeAlarm;
   const timer = app.activeId === '__timer__';
   const washRequired = app.dismissStage === 'face_wash_required';
-  const names = app.qrs
+  const names = app.activeCodes
     .filter((q) => alarm?.qrIds.includes(q.id))
     .map((q) => q.name)
     .join(' or ');
@@ -30,6 +31,7 @@ export default function Ringing() {
   };
   return (
     <Screen>
+      <StopAlarmTest expectedId={app.activeId} />
       <View style={{ flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 12 }}>
         <IconButton
           icon="dots-vertical"
@@ -91,7 +93,7 @@ export default function Ringing() {
               ? router.push('/alarm/face-wash')
               : alarm?.qrRequired
                 ? router.push('/qr/scan')
-                : act(app.stopActive)
+                : act(() => app.stopActive('normal', app.activeId ?? undefined))
           }
         >
           {washRequired

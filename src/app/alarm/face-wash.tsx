@@ -7,7 +7,7 @@ import { useApp } from '@/store/AppProvider';
 export default function FaceWashChallenge() {
   const app = useApp();
   const id = app.activeId;
-  const alarm = app.alarms.find((a) => a.id === id?.replace(/^test:/, ''));
+  const alarm = app.activeAlarm;
   const eligible = !!id && !!alarm?.faceWashEnabled && app.dismissStage === 'face_wash_required';
   useEffect(() => {
     if (!eligible) router.replace(id ? '/alarm/ringing' : '/');
@@ -23,6 +23,15 @@ export default function FaceWashChallenge() {
       key={id}
       alarm
       alarmId={id}
+      savedConfig={app.activeFaceWashConfig}
+      onStopTest={
+        app.isActiveTest
+          ? async () => {
+              await app.stopTest(id);
+              router.replace('/settings');
+            }
+          : undefined
+      }
       onCancel={() => router.replace('/alarm/ringing')}
       onEmergency={() => router.replace('/alarm/emergency')}
       onSuccess={async () => {

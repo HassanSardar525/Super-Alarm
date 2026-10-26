@@ -1,5 +1,7 @@
 # Super Alarm
 
+Settings now includes alarm-readiness checks and an isolated **Test alarm now** flow. See [readiness, test lifecycle, commands and phone checks](docs/ALARM_READINESS_AND_TESTING.md).
+
 Alarm customization now includes per-alarm Android ringtone selection, printed barcode tags alongside QR codes, and a Face Wash positioning guide before enabling. See [behavior, persistence, commands, and device checks](docs/ALARM_CUSTOMIZATION.md).
 
 An Android-first QR alarm clock built with Expo SDK 57, React Native 0.86, strict TypeScript, Expo Router and Material 3 (React Native Paper). The UI follows the supplied Google Stitch exports: charcoal surfaces, mint accents, rounded cards and large, light clock digits. Light, dark and system themes are supported. The original exports remain in `stitch_qr_alarm_app_ui/`.

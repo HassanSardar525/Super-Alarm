@@ -8,13 +8,14 @@ data class AlarmConfig(
   val id: String, val triggerAt: Long, val hour: Int, val minute: Int, val label: String,
   val repeatDays: List<Int>, val vibrate: Boolean, val snoozeEnabled: Boolean,
   val snoozeMinutes: Int, val kind: String, val revision: Long, val snoozed: Boolean = false,
-  val ringtoneUri: String? = null
+  val ringtoneUri: String? = null, val isTest: Boolean = false, val testExpiresAt: Long = 0
 ) {
   fun json(): JSONObject = JSONObject().put("id", id).put("triggerAt", triggerAt).put("hour", hour)
     .put("minute", minute).put("label", label).put("repeatDays", JSONArray(repeatDays))
     .put("vibrate", vibrate).put("snoozeEnabled", snoozeEnabled).put("snoozeMinutes", snoozeMinutes)
     .put("kind", kind).put("revision", revision).put("snoozed", snoozed)
     .put("ringtoneUri", ringtoneUri ?: JSONObject.NULL)
+    .put("isTest", isTest).put("testExpiresAt", testExpiresAt)
 
   fun next(now: Long = System.currentTimeMillis()): Long {
     for (offset in 0..7) {
@@ -36,13 +37,18 @@ data class AlarmConfig(
         data.getInt("minute"), data.getString("label"), (0 until days.length()).map { days.getInt(it) },
         data.getBoolean("vibrate"), data.getBoolean("snoozeEnabled"), data.getInt("snoozeMinutes"),
         data.getString("kind"), data.getLong("revision"), data.optBoolean("snoozed", false),
-        if (data.isNull("ringtoneUri")) null else data.optString("ringtoneUri").takeIf { it.isNotBlank() })
+        if (data.isNull("ringtoneUri")) null else data.optString("ringtoneUri").takeIf { it.isNotBlank() },
+        data.optBoolean("isTest", false), data.optLong("testExpiresAt", 0))
       require(config.id.isNotBlank() && config.id.length <= 200) { "Invalid alarm ID" }
       require(config.hour in 0..23 && config.minute in 0..59) { "Invalid alarm time" }
       require(config.repeatDays.all { it in 0..6 }) { "Invalid repeat day" }
       require(config.snoozeMinutes in 1..60) { "Invalid snooze duration" }
       require(config.kind == "alarm" || config.kind == "timer") { "Invalid alarm kind" }
       require(config.triggerAt > 0) { "Invalid trigger timestamp" }
+      if (config.isTest) {
+        require(config.id.startsWith("test:") && config.kind == "alarm" && config.repeatDays.isEmpty() && !config.snoozeEnabled && !config.snoozed) { "Invalid test alarm" }
+        require(config.testExpiresAt == config.triggerAt + 120000L) { "Invalid test expiry" }
+      }
       return config
     }
   }
