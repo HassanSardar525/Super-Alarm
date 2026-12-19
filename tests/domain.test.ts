@@ -564,12 +564,21 @@ test('native alarm and timer payloads preserve per-alarm sounds', () => {
   assert.equal(nativeConfig({ ...saved, ringtoneUri: null }, 12345).ringtoneUri, null);
   assert.equal(timerConfig(12345).ringtoneUri, null);
 });
-test('Face Wash enable return is scoped to one editor and consumed once', () => {
-  assert.equal(consumeFaceWashEnable('cancelled'), false);
-  requestFaceWashEnable('editor-a');
-  assert.equal(consumeFaceWashEnable('editor-b'), false);
-  assert.equal(consumeFaceWashEnable('editor-a'), true);
-  assert.equal(consumeFaceWashEnable('editor-a'), false);
+test('challenge enable return is scoped to one editor and consumed once', () => {
+  assert.equal(consumeFaceWashEnable('cancelled'), undefined);
+  requestFaceWashEnable('editor-a', 'squats');
+  assert.equal(consumeFaceWashEnable('editor-b'), undefined);
+  assert.deepEqual(consumeFaceWashEnable('editor-a'), { exercise: 'squats' });
+  assert.equal(consumeFaceWashEnable('editor-a'), undefined);
+});
+test('exercise metadata and repetitions survive isolated test snapshots', () => {
+  const source = { ...testSource, exercise: 'jumping_jacks' as const, exerciseReps: 8 };
+  const session = createAlarmTest('test:exercise', source, codes, FACE_WASH_DEFAULTS, 1000);
+  const restored = readAlarmTest(JSON.parse(JSON.stringify(session)));
+  assert.equal(restored?.alarm.exerciseReps, 8);
+  assert.equal(nativeConfig(session.alarm, session.triggerAt).exercise, 'jumping_jacks');
+  assert.equal(readAlarmTest({ ...session, alarm: { ...session.alarm, exerciseReps: 12 } }), null);
+  assert.equal(washSeconds(46000, 1000), 45);
 });
 test('correct assigned QR matches', () =>
   assert.equal(matchingQR('hash-a', ['bathroom'], codes)?.id, 'bathroom'));

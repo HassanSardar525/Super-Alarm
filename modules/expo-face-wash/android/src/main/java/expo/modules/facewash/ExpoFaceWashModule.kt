@@ -30,7 +30,7 @@ class ExpoFaceWashModule : Module() {
         true
       } catch (_: Exception) { false }
       // Creating a client is only a preflight; a successful camera test is still mandatory.
-      mapOf("cameraAvailable" to camera, "modelAvailable" to model, "supported" to (camera && model))
+      mapOf("cameraAvailable" to camera, "modelAvailable" to model, "supported" to (camera && model), "exerciseSupported" to true)
     }
     OnActivityEntersBackground { releaseViews() }
     OnActivityDestroys { releaseViews() }

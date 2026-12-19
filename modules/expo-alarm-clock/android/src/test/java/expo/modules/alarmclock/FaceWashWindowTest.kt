@@ -18,6 +18,13 @@ class FaceWashWindowTest {
     assertFalse(window.canComplete("alarm", "occurrence-1", "attempt-2", 1000))
     assertTrue(window.copy(token = "attempt-2", deadline = 41000).canComplete("alarm", "occurrence-1", "attempt-2", 21001))
   }
+  @Test fun exerciseWindowAllows45SecondsButRejectsCompletionAtExpiry() {
+    val exercise = window.copy(exercise = "squats", deadline = 46000)
+    assertEquals(45000L, FaceWashWindow.duration("squats"))
+    assertEquals(45000L, exercise.remaining(1000))
+    assertTrue(exercise.canComplete("alarm", "occurrence-1", "attempt-1", 45999))
+    assertFalse(exercise.canComplete("alarm", "occurrence-1", "attempt-1", 46000))
+  }
   @Test fun silentWindowOverridesRampAndNormalRetryGain() {
     assertEquals(0.2f, AlarmGain.at(0, true, false), 0.0001f)
     assertEquals(0.6f, AlarmGain.at(15000, true, false), 0.0001f)

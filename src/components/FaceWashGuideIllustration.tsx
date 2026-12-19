@@ -2,8 +2,60 @@ import { View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { useTheme } from 'react-native-paper';
 
-export function FaceWashGuideIllustration() {
+import type { Exercise } from '../features/face-wash/challenges';
+
+const poses = {
+  arm_raises: [
+    'M78 51L64 76M92 51L106 76M85 76L74 107M85 76L96 107',
+    'M218 51L199 22M232 51L251 22M225 76L214 107M225 76L236 107',
+  ],
+  squats: ['M78 51L71 67M85 76L84 94L84 109', 'M211 67L249 70M204 84L233 89L223 109'],
+  jumping_jacks: [
+    'M78 51L67 76M92 51L103 76M85 76L79 107M85 76L91 107',
+    'M218 51L197 22M232 51L253 22M225 76L197 107M225 76L253 107',
+  ],
+};
+
+export function FaceWashGuideIllustration({ exercise }: { exercise?: Exercise }) {
   const { colors } = useTheme();
+  if (exercise)
+    return (
+      <View
+        accessible
+        accessibilityLabel="Starting and ending poses, shown inside the camera frame."
+      >
+        <Svg width="100%" height={148} viewBox="0 0 310 130">
+          <Rect x={5} y={5} width={300} height={120} rx={20} fill={colors.secondaryContainer} />
+          <Path
+            d="M49 20H39V111H49M121 20H131V111H121M189 20H179V111H189M261 20H271V111H261"
+            fill="none"
+            stroke={colors.outline}
+            strokeWidth={2}
+          />
+          <Circle cx={85} cy={34} r={9} fill={colors.primary} />
+          <Circle
+            cx={exercise === 'squats' ? 222 : 225}
+            cy={exercise === 'squats' ? 51 : 34}
+            r={9}
+            fill={colors.primary}
+          />
+          <Path
+            d={`M85 45V76 ${exercise === 'squats' ? 'M218 61L204 84' : 'M225 45V76'} ${poses[exercise].join(' ')}`}
+            stroke={colors.primary}
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+          <Path
+            d="M145 65H164M158 59L164 65L158 71"
+            stroke={colors.onSecondaryContainer}
+            strokeWidth={2}
+            fill="none"
+          />
+        </Svg>
+      </View>
+    );
   return (
     <View
       accessible

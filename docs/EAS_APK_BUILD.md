@@ -1,5 +1,8 @@
 # Android APK build
 
+Use `npx eas-cli@latest build --platform android --profile preview-arm64` for the compact ARM64 APK. The `preview` profile builds the universal APK, and `production` builds the Play Store app bundle. See [size estimates and device checks](WAKE_UP_CHALLENGES.md).
+
+
 The app is linked to `@hassansardardev/super-alarm`, EAS project ID
 `1bad7aac-851f-4a1d-b6fb-08752c7610ab`, in `app.config.ts`.
 

@@ -1,4 +1,4 @@
-export const FACE_WASH_MODEL_VERSION = 'mlkit-base-beta5-gesture-v2';
+export const FACE_WASH_MODEL_VERSION = 'mlkit-base-beta5-gesture-v3';
 export type FaceWashConfig = {
   requiredCycles: number;
   inferenceFps: number;

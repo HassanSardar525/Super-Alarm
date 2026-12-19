@@ -15,6 +15,8 @@ const migrations = [
    ALTER TABLE alarms ADD COLUMN ringtone_name TEXT NOT NULL DEFAULT 'System default';
    ALTER TABLE saved_qr ADD COLUMN format TEXT NOT NULL DEFAULT 'qr';`,
   `ALTER TABLE alarms ADD COLUMN gradual_volume INTEGER NOT NULL DEFAULT 0 CHECK(gradual_volume IN (0,1));`,
+  `ALTER TABLE alarms ADD COLUMN exercise TEXT CHECK(exercise IS NULL OR (exercise IN ('arm_raises','squats','jumping_jacks') AND face_wash_enabled = 1 AND qr_required = 1));
+   ALTER TABLE alarms ADD COLUMN exercise_reps INTEGER CHECK(exercise_reps IS NULL OR (typeof(exercise_reps) = 'integer' AND exercise_reps BETWEEN 1 AND 10 AND exercise IS NOT NULL));`,
 ];
 export function db() {
   database ??= (async () => {

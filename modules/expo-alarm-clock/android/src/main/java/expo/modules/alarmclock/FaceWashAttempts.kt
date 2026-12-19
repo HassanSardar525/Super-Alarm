@@ -17,7 +17,8 @@ class FaceWashAttempts(private val context: Context) {
   private val manager = context.getSystemService(AlarmManager::class.java)
   private fun read(): FaceWashWindow? = preferences.getString("washAttempt", null)?.let {
     val json = JSONObject(it)
-    FaceWashWindow(json.getString("alarmId"), json.getString("occurrenceId"), json.getString("token"), json.getLong("deadline"))
+    FaceWashWindow(json.getString("alarmId"), json.getString("occurrenceId"), json.getString("token"), json.getLong("deadline"),
+      if (json.isNull("exercise")) null else json.getString("exercise"))
   }
   private fun timeout(window: FaceWashWindow): PendingIntent = PendingIntent.getBroadcast(context, 0,
     Intent(context, FaceWashTimeoutReceiver::class.java)
@@ -43,8 +44,10 @@ class FaceWashAttempts(private val context: Context) {
       return@synchronized snapshot(it) // Duplicate scans cannot extend the deadline.
     }
     check(preferences.getString("washLastToken", null) != token) { "Scan again to start a new attempt." }
-    val window = FaceWashWindow(id, occurrence, token, SystemClock.elapsedRealtime() + FaceWashWindow.DURATION_MS)
+    val duration = FaceWashWindow.duration(active.exercise)
+    val window = FaceWashWindow(id, occurrence, token, SystemClock.elapsedRealtime() + duration, active.exercise)
     val json = JSONObject().put("alarmId", id).put("occurrenceId", occurrence).put("token", token).put("deadline", window.deadline)
+      .put("exercise", window.exercise ?: JSONObject.NULL)
     check(preferences.edit().putString("washAttempt", json.toString()).putString("washLastToken", token)
       .putString("washRetryOccurrence", occurrence).commit()) { "Could not save wash deadline." }
     try {
@@ -52,7 +55,7 @@ class FaceWashAttempts(private val context: Context) {
       manager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, window.deadline, timeout(window))
       wakeLock = context.getSystemService(PowerManager::class.java)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SuperAlarm:wash-window").apply {
-          acquire(FaceWashWindow.DURATION_MS + 1000L)
+          acquire(duration + 1000L)
         }
       notifyPlayback()
     } catch (error: Exception) { clear(window); notifyPlayback(); throw error }
@@ -89,7 +92,8 @@ class FaceWashAttempts(private val context: Context) {
   }
   private fun snapshot(window: FaceWashWindow): Map<String, Any> = mapOf(
     "alarmId" to window.alarmId, "occurrenceId" to window.occurrenceId,
-    "token" to window.token, "remainingMs" to window.remaining(SystemClock.elapsedRealtime()))
+    "token" to window.token, "remainingMs" to window.remaining(SystemClock.elapsedRealtime())) +
+    (window.exercise?.let { mapOf("exercise" to it) } ?: emptyMap())
   private fun clear(window: FaceWashWindow) {
     manager.cancel(timeout(window))
     wakeLock?.let { if (it.isHeld) it.release() }; wakeLock = null

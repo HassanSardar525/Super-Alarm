@@ -1,5 +1,8 @@
 # Alarm readiness and isolated test alarms
 
+Test alarms also snapshot the selected wake-up exercise and repetition count. See [Wake-up challenges](WAKE_UP_CHALLENGES.md).
+
+
 ## Checkpoint and scope
 
 The completed ringtone/barcode/Face Wash guide work was committed first as `9780c70`. This work is on `codex/alarm-readiness-test`. Prototype/design folders remain local and untouched. Generated native projects, credentials, and build outputs are excluded. No EAS build is submitted by this task.

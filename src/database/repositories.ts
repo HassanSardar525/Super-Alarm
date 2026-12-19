@@ -1,3 +1,4 @@
+import { exerciseReps, readExercise } from '../features/face-wash/challenges';
 import { db, transaction } from './index';
 import type { Alarm, RepeatDay, SavedQR } from '../types';
 type AlarmRow = {
@@ -11,6 +12,8 @@ type AlarmRow = {
   snooze_enabled: number;
   snooze_minutes: number;
   gradual_volume: number;
+  exercise: string | null;
+  exercise_reps: number | null;
   ringtone_uri: string | null;
   ringtone_name: string;
   qr_required: number;
@@ -42,6 +45,8 @@ export async function listAlarms(): Promise<Alarm[]> {
     ringtoneName: row.ringtone_name,
     qrRequired: !!row.qr_required,
     faceWashEnabled: !!row.face_wash_enabled,
+    exercise: readExercise(row.exercise),
+    exerciseReps: row.exercise_reps ?? undefined,
     faceWashRequiredCycles: row.face_wash_required_cycles,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -50,7 +55,7 @@ export async function listAlarms(): Promise<Alarm[]> {
 }
 export async function writeAlarm(alarm: Alarm) {
   if (alarm.faceWashEnabled && !alarm.qrRequired)
-    throw new Error('Face Wash requires an assigned QR code or barcode.');
+    throw new Error('A wake-up challenge requires an assigned QR code or barcode.');
   if (
     !Number.isInteger(alarm.faceWashRequiredCycles) ||
     alarm.faceWashRequiredCycles < 1 ||
@@ -68,7 +73,7 @@ export async function writeAlarm(alarm: Alarm) {
       }
     }
     await tx.runAsync(
-      `INSERT INTO alarms (id,hour,minute,label,enabled,repeat_days_json,vibrate,snooze_enabled,snooze_minutes,qr_required,created_at,updated_at,face_wash_enabled,face_wash_required_cycles,ringtone_uri,ringtone_name,gradual_volume) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET hour=excluded.hour,minute=excluded.minute,label=excluded.label,enabled=excluded.enabled,repeat_days_json=excluded.repeat_days_json,vibrate=excluded.vibrate,snooze_enabled=excluded.snooze_enabled,snooze_minutes=excluded.snooze_minutes,qr_required=excluded.qr_required,updated_at=excluded.updated_at,face_wash_enabled=excluded.face_wash_enabled,face_wash_required_cycles=excluded.face_wash_required_cycles,ringtone_uri=excluded.ringtone_uri,ringtone_name=excluded.ringtone_name,gradual_volume=excluded.gradual_volume`,
+      `INSERT INTO alarms (id,hour,minute,label,enabled,repeat_days_json,vibrate,snooze_enabled,snooze_minutes,qr_required,created_at,updated_at,face_wash_enabled,face_wash_required_cycles,ringtone_uri,ringtone_name,gradual_volume,exercise,exercise_reps) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET hour=excluded.hour,minute=excluded.minute,label=excluded.label,enabled=excluded.enabled,repeat_days_json=excluded.repeat_days_json,vibrate=excluded.vibrate,snooze_enabled=excluded.snooze_enabled,snooze_minutes=excluded.snooze_minutes,qr_required=excluded.qr_required,updated_at=excluded.updated_at,face_wash_enabled=excluded.face_wash_enabled,face_wash_required_cycles=excluded.face_wash_required_cycles,ringtone_uri=excluded.ringtone_uri,ringtone_name=excluded.ringtone_name,gradual_volume=excluded.gradual_volume,exercise_reps=excluded.exercise_reps,exercise=excluded.exercise`,
       alarm.id,
       alarm.hour,
       alarm.minute,
@@ -86,6 +91,8 @@ export async function writeAlarm(alarm: Alarm) {
       alarm.ringtoneUri ?? null,
       alarm.ringtoneUri ? alarm.ringtoneName : 'System default',
       +(alarm.gradualVolume ?? false),
+      alarm.exercise ?? null,
+      alarm.exercise ? exerciseReps(alarm.exercise, alarm.exerciseReps) : null,
     );
     await tx.runAsync('DELETE FROM alarm_qr WHERE alarm_id = ?', alarm.id);
     for (const id of alarm.qrIds)

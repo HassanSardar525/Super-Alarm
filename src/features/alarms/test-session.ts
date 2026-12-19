@@ -4,6 +4,7 @@ import {
   validateFaceWashConfig,
   type FaceWashConfig,
 } from '../face-wash/config';
+import { exerciseReps, readExercise } from '../face-wash/challenges';
 import { nativeConfig } from './native-config';
 
 export const ALARM_TEST_KEY = 'alarmTestSession';
@@ -75,6 +76,11 @@ export function readAlarmTest(value: unknown): AlarmTestSession | null {
       session.alarm.repeatDays.length ||
       session.alarm.snoozeEnabled ||
       (session.alarm.faceWashEnabled && !session.alarm.qrRequired) ||
+      (session.alarm.exercise !== undefined &&
+        (!readExercise(session.alarm.exercise) ||
+          !session.alarm.faceWashEnabled ||
+          session.alarm.exerciseReps !==
+            exerciseReps(session.alarm.exercise, session.alarm.exerciseReps))) ||
       !Number.isFinite(session.triggerAt) ||
       session.expiresAt !== session.triggerAt + ALARM_TEST_DURATION_MS ||
       session.codes.some((code) => !code?.id || typeof code.payloadHash !== 'string') ||

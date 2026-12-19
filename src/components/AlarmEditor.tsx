@@ -6,6 +6,7 @@ import {
   Divider,
   IconButton,
   Switch,
+  RadioButton,
   Text,
   TextInput,
   TouchableRipple,
@@ -16,6 +17,7 @@ import * as Crypto from 'expo-crypto';
 import { router, useFocusEffect } from 'expo-router';
 import { Camera } from 'expo-camera';
 import { isFaceWashValidated } from '../features/face-wash/config';
+import { EXERCISES, exerciseReps, readExercise } from '../features/face-wash/challenges';
 import { consumeFaceWashEnable } from '../features/face-wash/editor';
 import { nativeAlarm } from '../native/AlarmClockModule';
 import { getCalendars } from 'expo-localization';
@@ -65,11 +67,23 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
     useCallback(() => {
       let focused = true;
       pendingQRDrafts.delete(draftKey);
-      if (consumeFaceWashEnable(draftKey) && isFaceWashValidated(app.faceWashCapability)) {
+      const requested = consumeFaceWashEnable(draftKey);
+      if (requested && (requested.exercise || isFaceWashValidated(app.faceWashCapability))) {
         void Camera.getCameraPermissionsAsync()
           .then((permission) => {
             if (focused && permission.granted)
-              setDraft((value) => ({ ...value, qrRequired: true, faceWashEnabled: true }));
+              setDraft((value) => ({
+                ...value,
+                qrRequired: true,
+                faceWashEnabled: true,
+                exercise: requested.exercise,
+                exerciseReps: requested.exercise
+                  ? exerciseReps(
+                      requested.exercise,
+                      value.exercise === requested.exercise ? value.exerciseReps : undefined,
+                    )
+                  : undefined,
+              }));
           })
           .catch(reportError);
       }
@@ -78,18 +92,24 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
       };
     }, [draftKey, app.faceWashCapability]),
   );
-  const startFaceWashTest = () => {
+  const openChallengeGuide = (choice: string, mode: 'enable' | 'test') => {
+    const exercise = readExercise(choice);
     pendingQRDrafts.set(draftKey, draft);
-    router.push({ pathname: '/face-wash/guide', params: { editor: draftKey, mode: 'test' } });
+    router.push({
+      pathname: '/face-wash/guide',
+      params: {
+        editor: draftKey,
+        mode,
+        exercise,
+        reps: exercise
+          ? String(
+              exerciseReps(exercise, draft.exercise === exercise ? draft.exerciseReps : undefined),
+            )
+          : undefined,
+      },
+    });
   };
-  const toggleFaceWash = (enabled: boolean) => {
-    if (!enabled) {
-      change({ faceWashEnabled: false });
-      return;
-    }
-    pendingQRDrafts.set(draftKey, draft);
-    router.push({ pathname: '/face-wash/guide', params: { editor: draftKey, mode: 'enable' } });
-  };
+  const challenge = draft.faceWashEnabled ? (draft.exercise ?? 'face_wash') : 'none';
   const pickTone = async () => {
     if (!canPickTone || !nativeAlarm || pickingTone) return;
     setPickingTone(true);
@@ -225,7 +245,12 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
               accessibilityLabel="Require QR or barcode to dismiss"
               value={draft.qrRequired}
               onValueChange={(qrRequired) =>
-                change({ qrRequired, ...(!qrRequired ? { faceWashEnabled: false } : {}) })
+                change({
+                  qrRequired,
+                  ...(!qrRequired
+                    ? { faceWashEnabled: false, exercise: undefined, exerciseReps: undefined }
+                    : {}),
+                })
               }
             />
           </View>
@@ -233,7 +258,7 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
             <>
               <Text style={{ fontSize: 13, color: theme.colors.onSurfaceVariant }}>
                 {draft.faceWashEnabled
-                  ? 'Scan any selected code, then complete Face Wash Challenge.'
+                  ? 'Scan any selected code, then complete your wake-up challenge.'
                   : 'Scan any selected code to stop the alarm.'}
               </Text>
               {app.qrs.map((qr) => (
@@ -283,31 +308,66 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
         </View>
         <Divider />
         <View style={{ padding: 20, gap: 12 }}>
-          <View style={[styles.row, { justifyContent: 'space-between' }]}>
-            <Text variant="titleMedium" style={{ flex: 1 }}>
-              Face Wash Challenge
-            </Text>
-            <Switch
-              accessibilityLabel="Face Wash Challenge"
-              value={draft.faceWashEnabled}
-              disabled={!draft.qrRequired || busy}
-              onValueChange={(enabled) => {
-                toggleFaceWash(enabled);
-              }}
-            />
-          </View>
+          <Text variant="titleMedium">Wake-up Challenge</Text>
           <Text style={{ color: theme.colors.onSurfaceVariant, lineHeight: 22 }}>
-            After scanning your assigned QR or barcode, perform a few face-washing motions in front
-            of the camera.
-            {!draft.qrRequired ? ' Turn on Scan to dismiss first.' : ''}
+            {draft.qrRequired
+              ? 'Scan your assigned code first, then complete the selected movements.'
+              : 'Turn on Scan to dismiss to add a challenge.'}
           </Text>
-          <Text>
-            {isFaceWashValidated(app.faceWashCapability)
-              ? '✓ Tested successfully on this device'
-              : 'Test this feature on your device before enabling it.'}
-          </Text>
-          <Button mode="outlined" icon="camera-outline" onPress={startFaceWashTest}>
-            {isFaceWashValidated(app.faceWashCapability) ? 'Test Again' : 'Test Detection'}
+          <RadioButton.Group
+            value={challenge}
+            onValueChange={(choice) => {
+              if (choice === 'none')
+                change({ faceWashEnabled: false, exercise: undefined, exerciseReps: undefined });
+              else if (choice !== challenge) openChallengeGuide(choice, 'enable');
+            }}
+          >
+            <RadioButton.Item label="None" value="none" disabled={busy} />
+            <RadioButton.Item
+              label="Face Wash"
+              value="face_wash"
+              disabled={!draft.qrRequired || busy}
+            />
+            {Object.entries(EXERCISES).map(([value, item]) => (
+              <RadioButton.Item
+                key={value}
+                label={item.label}
+                value={value}
+                disabled={!draft.qrRequired || busy}
+              />
+            ))}
+          </RadioButton.Group>
+          {draft.exercise && (
+            <View style={styles.row}>
+              <Text style={{ flex: 1 }}>Required repetitions</Text>
+              <IconButton
+                icon="minus"
+                accessibilityLabel="Fewer repetitions"
+                disabled={busy || exerciseReps(draft.exercise, draft.exerciseReps) <= 1}
+                onPress={() =>
+                  change({ exerciseReps: exerciseReps(draft.exercise!, draft.exerciseReps) - 1 })
+                }
+              />
+              <Text>{exerciseReps(draft.exercise, draft.exerciseReps)}</Text>
+              <IconButton
+                icon="plus"
+                accessibilityLabel="More repetitions"
+                disabled={busy || exerciseReps(draft.exercise, draft.exerciseReps) >= 10}
+                onPress={() =>
+                  change({ exerciseReps: exerciseReps(draft.exercise!, draft.exerciseReps) + 1 })
+                }
+              />
+            </View>
+          )}
+          <Button
+            mode="outlined"
+            icon="camera-outline"
+            disabled={busy}
+            onPress={() =>
+              openChallengeGuide(challenge === 'none' ? 'face_wash' : challenge, 'test')
+            }
+          >
+            Test Detection
           </Button>
         </View>
         <Divider />

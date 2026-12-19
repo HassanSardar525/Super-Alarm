@@ -53,8 +53,9 @@ class AlarmScheduler(private val context: Context) {
       if (config.id in store.consumed() && config.repeatDays.isEmpty()) continue
       if (existing?.revision == config.revision) {
         // Upgrade newly added playback metadata while preserving native snooze/recurrence times.
-        if (existing.gradualVolume != config.gradualVolume || existing.faceWashEnabled != config.faceWashEnabled)
-          store.put(existing.copy(gradualVolume = config.gradualVolume, faceWashEnabled = config.faceWashEnabled))
+        if (existing.gradualVolume != config.gradualVolume || existing.faceWashEnabled != config.faceWashEnabled ||
+          existing.exercise != config.exercise)
+          store.put(existing.copy(gradualVolume = config.gradualVolume, faceWashEnabled = config.faceWashEnabled, exercise = config.exercise))
         continue
       }
       schedule(config)

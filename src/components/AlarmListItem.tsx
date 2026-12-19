@@ -1,3 +1,4 @@
+import { EXERCISES } from '../features/face-wash/challenges';
 import { Pressable, View } from 'react-native';
 import { IconButton, Switch, Text, useTheme } from 'react-native-paper';
 import { router } from 'expo-router';
@@ -76,7 +77,7 @@ export function AlarmListItem({
           <Pill
             label={
               alarm.qrRequired
-                ? `Scan required: ${selected.map((q) => q.name).join(', ')}${alarm.faceWashEnabled ? ' · Face Wash' : ''}`
+                ? `Scan required: ${selected.map((q) => q.name).join(', ')}${alarm.faceWashEnabled ? ` · ${alarm.exercise ? EXERCISES[alarm.exercise].label : 'Face Wash'}` : ''}`
                 : 'Standard alarm'
             }
             icon={alarm.qrRequired ? 'qrcode-scan' : 'bell-outline'}

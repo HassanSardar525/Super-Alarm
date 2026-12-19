@@ -11,7 +11,8 @@ data class WashConfig(
   val minNearFrames: Int,
   val cooldownMs: Long,
   val minConfidence: Double,
-  val debug: Boolean = false
+  val debug: Boolean = false,
+  val exercise: Exercise? = null
 ) {
   init {
     require(requiredCycles in 1..10 && inferenceFps in 5..10)
@@ -26,7 +27,8 @@ data class WashConfig(
       (data["requiredCycles"] as Number).toInt(), (data["inferenceFps"] as Number).toInt(),
       (data["touchThreshold"] as Number).toDouble(), (data["releaseThreshold"] as Number).toDouble(),
       (data["minNearFrames"] as Number).toInt(), (data["cooldownMs"] as Number).toLong(),
-      (data["minConfidence"] as Number).toDouble(), data["debug"] == true
+      (data["minConfidence"] as Number).toDouble(), data["debug"] == true,
+      (data["exercise"] as String?)?.let(Exercise::parse)
     )
   }
 }

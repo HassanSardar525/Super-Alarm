@@ -1,3 +1,5 @@
+import type { Exercise } from '../features/face-wash/challenges';
+
 export type RepeatDay = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 export type Alarm = {
   id: string;
@@ -14,7 +16,10 @@ export type Alarm = {
   ringtoneName: string;
   qrRequired: boolean;
   qrIds: string[];
+  /** Legacy storage flag for any camera challenge. Exercise is absent for Face Wash. */
   faceWashEnabled: boolean;
+  exercise?: Exercise;
+  exerciseReps?: number;
   faceWashRequiredCycles: number;
   createdAt: number;
   updatedAt: number;

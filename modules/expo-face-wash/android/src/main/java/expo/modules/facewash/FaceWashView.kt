@@ -45,6 +45,7 @@ class FaceWashView(context: Context, appContext: AppContext) : ExpoView(context,
   }
   private var config: WashConfig? = null
   private var gesture: WashGesture? = null
+  private var exerciseGesture: ExerciseGesture? = null
   private var provider: ProcessCameraProvider? = null
   private var cameraPreview: Preview? = null
   private var analysis: ImageAnalysis? = null
@@ -95,7 +96,10 @@ class FaceWashView(context: Context, appContext: AppContext) : ExpoView(context,
     startedAt = SystemClock.elapsedRealtime()
     lastUsable = startedAt
     lastFrame = startedAt
-    gesture = WashGesture(settings)
+    preview.scaleType = if (settings.exercise == null) PreviewView.ScaleType.FILL_CENTER
+      else PreviewView.ScaleType.FIT_CENTER
+    gesture = if (settings.exercise == null) WashGesture(settings) else null
+    exerciseGesture = settings.exercise?.let { ExerciseGesture(it, settings) }
     emit("initializing", "Preparing camera…")
     main.postDelayed(watchdog, 1000)
     try {
@@ -175,7 +179,15 @@ class FaceWashView(context: Context, appContext: AppContext) : ExpoView(context,
     val observation = WashObservation(point(PoseLandmark.NOSE), point(PoseLandmark.LEFT_EYE),
       point(PoseLandmark.RIGHT_EYE), point(PoseLandmark.LEFT_SHOULDER), point(PoseLandmark.RIGHT_SHOULDER),
       point(PoseLandmark.LEFT_WRIST), point(PoseLandmark.RIGHT_WRIST))
-    val result = gesture!!.observe(observation, now)
+    val result = exerciseGesture?.let { movement ->
+      val left = ExerciseSide(observation.leftShoulder, observation.leftWrist,
+        point(PoseLandmark.LEFT_HIP), point(PoseLandmark.LEFT_KNEE), point(PoseLandmark.LEFT_ANKLE))
+      val right = ExerciseSide(observation.rightShoulder, observation.rightWrist,
+        point(PoseLandmark.RIGHT_HIP), point(PoseLandmark.RIGHT_KNEE), point(PoseLandmark.RIGHT_ANKLE))
+      val phase = movement.classify(observation.nose, left, right)
+      movement.observe(phase, now)
+      movement.result(phase)
+    } ?: checkNotNull(gesture).observe(observation, now)
     if (result.status != "no_pose") lastUsable = SystemClock.elapsedRealtime()
     val event = mutableMapOf<String, Any?>(
       "status" to result.status, "cycles" to result.cycles, "requiredCycles" to settings.requiredCycles,
@@ -194,7 +206,7 @@ class FaceWashView(context: Context, appContext: AppContext) : ExpoView(context,
   }
 
   private fun emit(status: String, message: String) {
-    onStatus(mapOf("status" to status, "cycles" to (gesture?.cycles ?: 0),
+    onStatus(mapOf("status" to status, "cycles" to (exerciseGesture?.cycles ?: gesture?.cycles ?: 0),
       "requiredCycles" to (config?.requiredCycles ?: 3), "faceVisible" to false,
       "shouldersVisible" to false, "wristVisible" to false, "message" to message))
   }

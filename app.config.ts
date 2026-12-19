@@ -1,5 +1,7 @@
 import type { ExpoConfig } from 'expo/config';
 
+const compact = process.env.EAS_BUILD_PROFILE === 'preview-arm64';
+
 const config: ExpoConfig = {
   name: 'Super Alarm',
   slug: 'super-alarm',
@@ -19,7 +21,7 @@ const config: ExpoConfig = {
       'android.permission.READ_EXTERNAL_STORAGE',
       'android.permission.WRITE_EXTERNAL_STORAGE',
       'android.permission.SYSTEM_ALERT_WINDOW',
-      ...(['production', 'preview'].includes(process.env.EAS_BUILD_PROFILE ?? '')
+      ...(['production', 'preview', 'preview-arm64'].includes(process.env.EAS_BUILD_PROFILE ?? '')
         ? ['android.permission.INTERNET']
         : []),
     ],
@@ -34,7 +36,7 @@ const config: ExpoConfig = {
       'expo-camera',
       {
         cameraPermission:
-          'Scan QR codes and barcodes, and detect face-washing motions on this device. Camera footage is never saved or uploaded.',
+          'Scan QR codes and barcodes, and detect wake-up challenge movements on this device. Camera footage is never saved or uploaded.',
         recordAudioAndroid: false,
       },
     ],
@@ -48,6 +50,7 @@ const config: ExpoConfig = {
       },
     ],
     './plugins/with-alarm-clock',
+    ...(compact ? ['./plugins/with-compact-apk'] : []),
   ],
   experiments: { typedRoutes: true },
 };

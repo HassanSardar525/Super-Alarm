@@ -3,6 +3,7 @@ import { AppState, Linking, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { useCameraPermissions } from 'expo-camera';
 import { Button, Icon, Text, useTheme } from 'react-native-paper';
+import { EXERCISES, type Exercise } from '../features/face-wash/challenges';
 import { Card, Header, Screen, styles } from './common';
 import { FaceWashCamera, nativeFaceWash } from '../native/FaceWashModule';
 import {
@@ -38,6 +39,7 @@ export function FaceWashSession({
   washAttempt,
   onAbort,
   savedConfig,
+  exercise,
   onStopTest,
 }: {
   alarm?: boolean;
@@ -47,14 +49,17 @@ export function FaceWashSession({
   washAttempt?: FaceWashAttempt;
   onAbort?: () => Promise<void>;
   savedConfig?: FaceWashConfig;
+  exercise?: Exercise;
   onStopTest?: () => Promise<void>;
 }) {
   const theme = useTheme();
   const app = useApp();
+  const details = exercise ? EXERCISES[exercise] : undefined;
   // Freeze settings for this attempt; changes apply to the next test/challenge.
-  const [config] = useState(() =>
-    faceWashSessionConfig(savedConfig ?? app.faceWashConfig, __DEV__),
-  );
+  const [config] = useState(() => ({
+    ...faceWashSessionConfig(savedConfig ?? app.faceWashConfig, __DEV__),
+    ...(exercise ? { exercise } : {}),
+  }));
   const [stoppingTest, setStoppingTest] = useState(false);
   const { requiredCycles } = config;
   const focused = useIsFocused();
@@ -66,7 +71,7 @@ export function FaceWashSession({
   const [done, setDone] = useState(false);
   const [help, setHelp] = useState(false);
   const [preflight, setPreflight] = useState(false);
-  const [seconds, setSeconds] = useState(20);
+  const [seconds, setSeconds] = useState(() => Math.ceil((washAttempt?.remainingMs ?? 0) / 1000));
   const completed = useRef(false);
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
@@ -92,6 +97,8 @@ export function FaceWashSession({
             'Face Wash requires the Android development or standalone build. It is unavailable in Expo Go, iOS and web.',
           );
         const capability = await nativeFaceWash.runCapabilityCheck();
+        if (exercise && !capability.exerciseSupported)
+          throw new Error('Update the Android build to use exercise challenges.');
         if (!capability.supported)
           throw new Error('Camera or Face Wash Detection is unavailable on this device.');
         if (!cancelled) setPreflight(true);
@@ -105,7 +112,7 @@ export function FaceWashSession({
       cancelled = true;
       clearTimeout(timeout);
     };
-  }, [attempt, focused, foreground, done]);
+  }, [attempt, focused, foreground, done, exercise]);
   const running =
     focused &&
     foreground &&
@@ -180,7 +187,7 @@ export function FaceWashSession({
   const permissionDenied = permission && !permission.granted;
   return (
     <Screen scroll>
-      <Header title={alarm ? 'Face Wash Challenge' : 'Face Wash Test'} />
+      <Header title={`${details?.label ?? 'Face Wash'} ${alarm ? 'Challenge' : 'Test'}`} />
       {onStopTest && (
         <>
           <Text style={{ color: theme.colors.primary }}>Test alarm</Text>
@@ -220,22 +227,27 @@ export function FaceWashSession({
         </Button>
       )}
       <Text variant="headlineSmall">
-        {alarm
-          ? 'Good. Now wash your face.'
-          : `Try ${requiredCycles} washing ${requiredCycles === 1 ? 'motion' : 'motions'}`}
+        {details
+          ? `Complete ${requiredCycles} repetitions`
+          : alarm
+            ? 'Good. Now wash your face.'
+            : `Try ${requiredCycles} washing ${requiredCycles === 1 ? 'motion' : 'motions'}`}
       </Text>
       <Text style={{ color: theme.colors.onSurfaceVariant, lineHeight: 23 }}>
-        Position your phone so your face, shoulders and hands are visible. Bring a hand to your
-        face, pause briefly, then move it away.
+        {details
+          ? `${details.framing} ${details.movement}`
+          : 'Position your phone so your face, shoulders and hands are visible. Bring a hand to your face, pause briefly, then move it away.'}
       </Text>
       {!!error || permissionDenied ? (
         <Card>
           <Text variant="titleLarge">
-            {permissionDenied ? 'Camera Access Required' : 'Face Wash Detection Unavailable'}
+            {permissionDenied
+              ? 'Camera Access Required'
+              : details
+                ? 'Detection Unavailable'
+                : 'Face Wash Detection Unavailable'}
           </Text>
-          <Text>
-            {permissionDenied ? 'Face Wash Challenge cannot run without camera access.' : error}
-          </Text>
+          <Text>{permissionDenied ? 'This challenge needs camera access.' : error}</Text>
           {permissionDenied && (
             <Button
               mode="contained"
@@ -296,46 +308,52 @@ export function FaceWashSession({
                 : 'Preparing camera…'}
             </Text>
           )}
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              top: 24,
-              alignSelf: 'center',
-              width: 110,
-              height: 140,
-              borderRadius: 64,
-              borderWidth: 2,
-              borderColor: theme.colors.primary,
-            }}
-          />
+          {!details && (
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                top: 24,
+                alignSelf: 'center',
+                width: 110,
+                height: 140,
+                borderRadius: 64,
+                borderWidth: 2,
+                borderColor: theme.colors.primary,
+              }}
+            />
+          )}
         </View>
       )}
       <Card>
-        <View style={[styles.row, { justifyContent: 'space-around', flexWrap: 'wrap' }]}>
-          {(
-            [
-              ['Face', event?.faceVisible],
-              ['Shoulders', event?.shouldersVisible],
-              ['Hand', event?.wristVisible],
-            ] as const
-          ).map(([label, visible]) => (
-            <View key={label} style={styles.row}>
-              <Icon
-                source={visible ? 'check-circle' : 'circle-outline'}
-                color={visible ? theme.colors.primary : theme.colors.onSurfaceVariant}
-                size={18}
-              />
-              <Text>{label}</Text>
-            </View>
-          ))}
-        </View>
+        {!details && (
+          <View style={[styles.row, { justifyContent: 'space-around', flexWrap: 'wrap' }]}>
+            {(
+              [
+                ['Face', event?.faceVisible],
+                ['Shoulders', event?.shouldersVisible],
+                ['Hand', event?.wristVisible],
+              ] as const
+            ).map(([label, visible]) => (
+              <View key={label} style={styles.row}>
+                <Icon
+                  source={visible ? 'check-circle' : 'circle-outline'}
+                  color={visible ? theme.colors.primary : theme.colors.onSurfaceVariant}
+                  size={18}
+                />
+                <Text>{label}</Text>
+              </View>
+            ))}
+          </View>
+        )}
         <Text accessibilityLiveRegion="polite" style={{ textAlign: 'center', lineHeight: 23 }}>
           {error
             ? alarm
               ? 'Scan again or use emergency dismissal.'
               : 'You can retry detection.'
-            : (event?.message ?? 'Position your face and upper body in the frame')}
+            : (event?.message ??
+              details?.framing ??
+              'Position your face and upper body in the frame')}
         </Text>
         <Text variant="headlineMedium" style={{ textAlign: 'center', color: theme.colors.primary }}>
           {Array.from({ length: requiredCycles }, (_, i) =>
@@ -350,8 +368,8 @@ export function FaceWashSession({
         <Card>
           <Text variant="titleMedium">Having trouble?</Text>
           <Text>
-            Keep your face, both shoulders and at least one hand visible. Move slightly farther back
-            and use a bright room.
+            {details?.framing ?? 'Keep your face, both shoulders and at least one hand visible.'}{' '}
+            Use a bright room.
           </Text>
           <Button onPress={() => setHelp(false)}>Continue Trying</Button>
         </Card>
@@ -366,8 +384,8 @@ export function FaceWashSession({
       )}
       <Button onPress={onCancel}>{alarm ? 'Return to alarm' : 'Cancel'}</Button>
       <Text style={{ fontSize: 12, lineHeight: 20, color: theme.colors.onSurfaceVariant }}>
-        Face Wash Detection runs entirely on your device. Camera footage is not saved or uploaded.
-        This checks motion; it does not detect water.
+        Detection runs entirely on your device. Camera footage is never saved or uploaded.
+        {!details && ' This checks washing motions.'}
       </Text>
     </Screen>
   );

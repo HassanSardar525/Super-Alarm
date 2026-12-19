@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BackHandler } from 'react-native';
 import { router, useIsFocused } from 'expo-router';
 import { FaceWashSession } from '@/components/FaceWashSession';
+import { exerciseReps } from '@/features/face-wash/challenges';
 import { useApp } from '@/store/AppProvider';
 
 export default function FaceWashChallenge() {
@@ -33,7 +34,15 @@ export default function FaceWashChallenge() {
       onAbort={async () => {
         if (attempt) await app.abortWash(attempt);
       }}
-      savedConfig={app.activeFaceWashConfig}
+      exercise={attempt.exercise}
+      savedConfig={
+        attempt.exercise
+          ? {
+              ...app.activeFaceWashConfig,
+              requiredCycles: exerciseReps(attempt.exercise, attempt.exerciseReps),
+            }
+          : app.activeFaceWashConfig
+      }
       onStopTest={
         app.isActiveTest
           ? async () => {

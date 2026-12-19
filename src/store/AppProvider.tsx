@@ -1,3 +1,4 @@
+import { exerciseReps } from '../features/face-wash/challenges';
 import React, {
   createContext,
   useCallback,
@@ -458,7 +459,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     completeWash: (expected) =>
       serial(async () => {
         requireWashAttempt(washRef.current, expected);
-        if (!nativeAlarm) throw new Error('Face Wash requires the Android app.');
+        if (!nativeAlarm) throw new Error('Wake-up challenges require the Android app.');
         // Native validation and stopping are one atomic operation; never follow with a generic stop.
         await nativeAlarm.completeFaceWashAttempt(
           expected.alarmId,
@@ -514,7 +515,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           throw new Error('Scan a QR code or barcode assigned to this alarm.');
         if (alarm.faceWashEnabled) {
           if (!nativeAlarm || typeof nativeAlarm.beginFaceWashAttempt !== 'function')
-            throw new Error('Timed Face Wash requires an updated Android build.');
+            throw new Error('Timed challenges require an updated Android build.');
           const runtime = await nativeAlarm.getFaceWashState();
           if (!runtime || runtime.alarmId !== id || runtime.occurrenceId !== expectedOccurrence)
             throw new Error('The alarm occurrence changed. Open the scanner again.');
@@ -523,11 +524,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             runtime.occurrenceId,
             Crypto.randomUUID(),
           );
+          if (attempt.exercise !== alarm.exercise) {
+            await nativeAlarm.abortFaceWashAttempt(id, attempt.occurrenceId, attempt.token);
+            throw new Error('The scheduled challenge changed. Open the scanner again.');
+          }
           if (!sameWashAttempt(washRef.current, attempt)) {
             setWashConfig({
               ...(testRef.current?.id === id ? testRef.current.faceWashConfig : faceWashConfig),
             });
-            rememberWash(attempt);
+            rememberWash({
+              ...attempt,
+              exerciseReps: alarm.exercise ? exerciseReps(alarm.exercise, alarm.exerciseReps) : undefined,
+            });
           }
           transition(id, 'face_wash_required');
           return 'face_wash_required';

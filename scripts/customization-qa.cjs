@@ -160,9 +160,22 @@ let browser, page;
     await page.getByRole('checkbox', { name: 'Soap bottle', exact: true }).click();
     await expect(button('Change')).toBeDisabled();
     await expect(page.getByText('System default', { exact: true })).toBeVisible();
-    const faceSwitch = () => page.getByRole('switch', { name: 'Face Wash Challenge', exact: true });
+    const faceChoice = () => page.getByRole('radio', { name: 'Face Wash', exact: true });
+    for (const exercise of ['Arm Raises', 'Squats', 'Jumping Jacks']) {
+      const option = page.getByRole('radio', { name: exercise, exact: true });
+      await option.click();
+      await expect(page.getByText(exercise + ' Guide', { exact: true })).toBeVisible();
+      await expect(page.getByText(/pause for 45 seconds/)).toBeVisible();
+      if (exercise === 'Arm Raises') {
+        await button('Test Detection').click();
+        await expect(page.getByText('Detection Unavailable', { exact: true })).toBeVisible();
+      }
+      await button('Cancel').click();
+      await expect(option).not.toBeChecked();
+      await expect(page.getByRole('textbox')).toHaveValue('Guide draft');
+    }
     for (let attempt = 0; attempt < 2; attempt++) {
-      await faceSwitch().click();
+      await faceChoice().click();
       await expect(page.getByText('Face Wash Guide', { exact: true })).toBeVisible();
       await expect(
         page.getByText('1. Scan your assigned code first', { exact: true }),
@@ -170,7 +183,7 @@ let browser, page;
       await expect.poll(() => page.evaluate(() => window.__activeStreams)).toBe(0);
       await button('Cancel').click();
       await expect(page.getByRole('textbox')).toHaveValue('Guide draft');
-      await expect(faceSwitch()).not.toBeChecked();
+      await expect(faceChoice()).not.toBeChecked();
       await expect(page.getByRole('checkbox', { name: 'Soap bottle', exact: true })).toBeChecked();
     }
     await button('Test Detection').click();
@@ -179,7 +192,7 @@ let browser, page;
     await expect(page.getByText('Face Wash Detection Unavailable', { exact: true })).toBeVisible();
     await button('Cancel').click();
     await expect(page.getByRole('textbox')).toHaveValue('Guide draft');
-    await expect(faceSwitch()).not.toBeChecked();
+    await expect(faceChoice()).not.toBeChecked();
     await button('Save alarm').click();
     await expect(page.getByRole('button', { name: /^Edit Guide draft,/ })).toBeVisible();
     await page.reload();

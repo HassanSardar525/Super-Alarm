@@ -97,7 +97,7 @@ export default function Ringing() {
           }
         >
           {washRequired
-            ? 'Continue Face Wash Challenge'
+            ? 'Continue wake-up challenge'
             : alarm?.qrRequired
               ? alarm.faceWashEnabled
                 ? 'Scan code to continue'

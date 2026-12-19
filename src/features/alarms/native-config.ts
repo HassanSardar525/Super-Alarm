@@ -14,6 +14,7 @@ export type NativeAlarmConfig = {
   ringtoneUri: string | null;
   gradualVolume: boolean;
   faceWashEnabled: boolean;
+  exercise?: Alarm['exercise'];
   kind: 'alarm' | 'timer';
   revision: number;
   isTest?: boolean;
@@ -34,6 +35,7 @@ export function nativeConfig(alarm: Alarm, triggerAt = nextOccurrence(alarm)): N
     ringtoneUri: alarm.ringtoneUri ?? null,
     gradualVolume: alarm.gradualVolume ?? false,
     faceWashEnabled: alarm.faceWashEnabled,
+    ...(alarm.exercise ? { exercise: alarm.exercise } : {}),
     kind: 'alarm',
     revision: alarm.updatedAt,
   };

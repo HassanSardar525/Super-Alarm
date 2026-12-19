@@ -1,5 +1,8 @@
 # Face Wash Challenge
 
+Arm Raises, Squats, and Jumping Jacks share this camera and model. See [Wake-up challenges](WAKE_UP_CHALLENGES.md) for exercise rules, setup, and the 45-second window.
+
+
 ## Purpose and scope
 
 Face Wash Challenge adds an optional second dismissal step to QR alarms: scan an assigned QR, then complete three hand-to-face-to-away motions. Standard and QR-only alarms remain supported. Face-Wash-only alarms are rejected by the editor, repository and database constraints.

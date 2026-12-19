@@ -7,6 +7,8 @@ import { Camera } from 'expo-camera';
 import { nativeFaceWash } from '../native/FaceWashModule';
 import { isFaceWashValidated, UNTESTED_FACE_WASH } from '../features/face-wash/config';
 
+import { exerciseValidationKey } from '../features/face-wash/challenges';
+
 export type PreviewSchedule = Record<
   string,
   { target: number; revision: number; snoozed?: boolean }
@@ -62,13 +64,15 @@ export async function saveAlarm(alarm: Alarm, previous?: Alarm) {
   if (alarm.faceWashEnabled) {
     if (
       !nativeFaceWash ||
-      !isFaceWashValidated(await getState('faceWashCapability', UNTESTED_FACE_WASH))
+      !(alarm.exercise
+        ? await getState(exerciseValidationKey(alarm.exercise), false)
+        : isFaceWashValidated(await getState('faceWashCapability', UNTESTED_FACE_WASH)))
     )
       throw new Error(
-        'Complete the Face Wash test on this Android device before enabling the feature.',
+        'Complete the selected detection test on this Android device before enabling the feature.',
       );
     if (!(await Camera.getCameraPermissionsAsync()).granted)
-      throw new Error('Allow camera access and test Face Wash Detection again before saving.');
+      throw new Error('Allow camera access and test detection again before saving.');
   }
   // Commit the validated relationship first, then compensate on a scheduling failure.
   await writeAlarm(alarm);

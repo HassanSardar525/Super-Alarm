@@ -1,9 +1,11 @@
-export const WASH_WINDOW_MS = 20000;
+import type { Exercise } from './challenges';
 export type FaceWashAttempt = {
   alarmId: string;
   occurrenceId: string;
   token: string;
   remainingMs: number;
+  exercise?: Exercise;
+  exerciseReps?: number;
   /** JS monotonic deadline sampled when the native begin response arrives. */
   deadlineAt?: number;
 };
@@ -26,5 +28,5 @@ export function requireWashAttempt(current: FaceWashAttempt | null, expected: Fa
     throw new Error('Wash time expired. Scan your assigned code again.');
 }
 export function washSeconds(deadline: number, now: number) {
-  return Math.ceil(Math.max(0, Math.min(WASH_WINDOW_MS, deadline - now)) / 1000);
+  return Math.ceil(Math.max(0, deadline - now) / 1000);
 }

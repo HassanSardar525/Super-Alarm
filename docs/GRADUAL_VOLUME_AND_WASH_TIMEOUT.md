@@ -1,5 +1,8 @@
 # Snooze, gradual volume, and timed Face Wash
 
+The same native timeout now also handles the 45-second exercise window. See [Wake-up challenges](WAKE_UP_CHALLENGES.md).
+
+
 ## Branch and checkpoint
 
 Existing readiness/test-alarm work was reviewed and checkpointed as `e520cdddd4feb43b03966dad1c13467ecea33208` before starting `codex/gradual-volume-wash-timeout`. Credentials, generated exports, build outputs, `Face wash detection testing/`, and `stitch_qr_alarm_app_ui/` were excluded. Changes stay within the application workspace. SDK 57 is retained; no EAS build was queued.

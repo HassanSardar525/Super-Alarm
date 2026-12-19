@@ -14,7 +14,7 @@ class DatabaseTests(unittest.TestCase):
             self.db.executescript(migration)
         repository = (Path(__file__).resolve().parent.parent / 'src/database/repositories.ts').read_text()
         self.insert_alarm = re.search(r'`(INSERT INTO alarms[^`]+)`', repository).group(1)
-        self.db.execute(self.insert_alarm, ('alarm',7,0,'Morning',1,'[1,2,3,4,5]',1,1,5,1,0,0,0,3,None,'System default',0))
+        self.db.execute(self.insert_alarm, ('alarm',7,0,'Morning',1,'[1,2,3,4,5]',1,1,5,1,0,0,0,3,None,'System default',0,None,None))
         self.db.execute("INSERT INTO saved_qr (id,name,payload_hash,created_at) VALUES ('bath','Bathroom','hash-a',0)")
         self.db.execute("INSERT INTO alarm_qr VALUES ('alarm','bath')")
 
@@ -33,7 +33,7 @@ class DatabaseTests(unittest.TestCase):
             self.db.execute("INSERT INTO saved_qr (id,name,payload_hash,created_at) VALUES ('other','Duplicate','hash-a',0)")
 
     def test_repository_upsert_keeps_created_at_and_updates_fields(self):
-        self.db.execute(self.insert_alarm, ('alarm',8,15,'Updated',0,'[]',0,0,10,0,999,1234,0,3,'content://tones/42','Wake up',1))
+        self.db.execute(self.insert_alarm, ('alarm',8,15,'Updated',0,'[]',0,0,10,0,999,1234,0,3,'content://tones/42','Wake up',1,None,None))
         self.assertEqual(self.db.execute("SELECT hour,minute,label,enabled,created_at,updated_at FROM alarms WHERE id='alarm'").fetchone(), (8,15,'Updated',0,0,1234))
         self.assertEqual(self.db.execute("SELECT ringtone_uri,ringtone_name,gradual_volume FROM alarms").fetchone(), ('content://tones/42','Wake up',1))
 
@@ -60,11 +60,20 @@ class DatabaseTests(unittest.TestCase):
             for migration in migrations[3:]:
                 old.executescript(migration)
             self.assertEqual(old.execute('SELECT face_wash_enabled,face_wash_required_cycles,ringtone_uri,ringtone_name,gradual_volume FROM alarms').fetchone(), (1,4,None,'System default',0))
+            self.assertEqual(old.execute('SELECT exercise,exercise_reps FROM alarms').fetchone(), (None,None))
             self.assertEqual(old.execute('SELECT format FROM saved_qr').fetchone(), ('qr',))
             self.assertEqual(old.execute('SELECT * FROM alarm_qr').fetchone(), ('old','code'))
             self.assertEqual(old.execute('SELECT value FROM app_state').fetchone(), ('preserved',))
         finally:
             old.close()
+
+    def test_exercise_requires_scan_and_valid_repetitions(self):
+        self.db.execute("UPDATE alarms SET face_wash_enabled=1,exercise='squats',exercise_reps=5")
+        self.assertEqual(self.db.execute("SELECT exercise,exercise_reps FROM alarms").fetchone(), ('squats',5))
+        for change in ['qr_required=0', 'face_wash_enabled=0', 'exercise_reps=11', 'exercise_reps=1.5', "exercise='other'"]:
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.db.execute("UPDATE alarms SET " + change)
+        self.db.execute("UPDATE alarms SET face_wash_enabled=0,exercise=NULL,exercise_reps=NULL")
 
     def test_used_qr_cannot_be_deleted(self):
         with self.assertRaises(sqlite3.IntegrityError):

@@ -39,7 +39,7 @@ export default function DismissScanner() {
       key={app.activeId}
       accessory={<StopAlarmTest expectedId={app.activeId} />}
       locked
-      description={`Scan ${names || 'an assigned QR code or barcode'} ${alarm?.faceWashEnabled ? 'to start Face Wash Challenge' : 'to stop your alarm'}.`}
+      description={`Scan ${names || 'an assigned QR code or barcode'} ${alarm?.faceWashEnabled ? 'to start your wake-up challenge' : 'to stop your alarm'}.`}
       onClose={() => router.replace('/alarm/ringing')}
       onDetected={detected}
     />
