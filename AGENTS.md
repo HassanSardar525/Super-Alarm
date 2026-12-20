@@ -40,11 +40,15 @@ Docs: https://docs.expo.dev/eas/index.md
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
 
+## Wake-up challenges
+
+Read [the extension guide](docs/ADDING_A_CHALLENGE.md) before adding a movement. Treat the TypeScript catalog, SQLite checks, Kotlin detector and alarm configuration as a single persisted contract. Use [the contributor checks](CONTRIBUTING.md) and include a version-6 upgrade test. The on-device camera test must succeed for the chosen movement before enabling it.
+
 ## Face Wash Challenge
 
-- Read `docs/FACE_WASH_DETECTION.md` before changing dismissal, detection or camera ownership. The reference prototype is `Face wash detection testing/face_wash.py`; never run Python in the app.
+- Read `docs/FACE_WASH_DETECTION.md` before changing dismissal, detection or camera ownership. The Android implementation lives in this repository. Python is for local tests only.
 - Android pose processing lives in `modules/expo-face-wash/` using CameraX and ML Kit's bundled base STREAM_MODE detector. Send progress events, never frames, across the bridge; save/upload no camera data.
 - Preserve test-before-enable, QR → Face Wash ordering, occurrence-scoped dismissal guards, confidence/dwell/hysteresis checks, throttled inference and resource cleanup on success/error/blur/background.
 - Tuning defaults/ranges are centralized in `src/features/face-wash/config.ts` and editable in Settings. Persist `faceWashConfig` in `app_state`; tests and alarm sessions must both snapshot these saved values, including the required-motion count. Release must stay at least 0.05 above touch. Bump the model/gesture validation version after material behavior changes.
-- Never permanently stop a Face Wash alarm on QR success alone. Keep playback audible, preserve the native audio-gain lease/restoration, and retain the continuous ten-second emergency hold for all failure paths.
+- Never permanently stop a Face Wash alarm on QR success alone. Pause sound and vibration for a fixed native window (20 seconds for Face Wash, 45 for exercises). Restore ringing on interruption or timeout and require a fresh scan. Preserve the continuous ten-second emergency hold.
 - Migration 3 preserves existing alarms and defaults this feature OFF. Extend migrations without wiping data. Run domain/SQLite tests alongside lint/typecheck, and run native gesture tests/build plus physical-device checks before claiming release readiness.

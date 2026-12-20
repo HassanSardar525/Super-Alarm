@@ -17,7 +17,7 @@ let browser, page;
       server.once('exit', (code) => reject(new Error(`Preview server exited ${code}`)));
     });
     browser = await chromium.launch({
-      executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+      ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
       headless: true,
     });
     const context = await browser.newContext({

@@ -45,7 +45,7 @@ const server = http.createServer((req, res) => {
       server.listen(port, '127.0.0.1', resolve);
     });
     browser = await chromium.launch({
-      executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+      ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
       headless: true,
     });
     const context = await browser.newContext({

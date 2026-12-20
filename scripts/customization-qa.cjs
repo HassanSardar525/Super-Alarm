@@ -44,7 +44,7 @@ let browser, page;
       [...digits.slice(7)].map((digit) => invert(left[Number(digit)])).join('') +
       '101';
     browser = await chromium.launch({
-      executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+      ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
       headless: true,
     });
     const context = await browser.newContext({

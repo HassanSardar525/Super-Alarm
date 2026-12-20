@@ -2,11 +2,6 @@
 
 The same native timeout now also handles the 45-second exercise window. See [Wake-up challenges](WAKE_UP_CHALLENGES.md).
 
-
-## Branch and checkpoint
-
-Existing readiness/test-alarm work was reviewed and checkpointed as `e520cdddd4feb43b03966dad1c13467ecea33208` before starting `codex/gradual-volume-wash-timeout`. Credentials, generated exports, build outputs, `Face wash detection testing/`, and `stitch_qr_alarm_app_ui/` were excluded. Changes stay within the application workspace. SDK 57 is retained; no EAS build was queued.
-
 ## User behavior
 
 - Snooze already existed. Keep its per-alarm switch and 5/10/15-minute choices in the editor, and its button on the ringing screen. Snoozing clears wash progress, schedules a new ringing occurrence and requires the assigned scan again. Diagnostic tests continue to disable snooze.
@@ -31,33 +26,9 @@ Typed module operations are `getFaceWashState()`, `beginFaceWashAttempt(alarmId,
 
 Silence takes precedence over the volume ramp. An attempted wash marks that occurrence for normal-gain retry, including immediate aborts. The service cancels its vibration during silence and restarts it only when configured. Gain/timeout callbacks and wake locks are cleaned on stop/snooze/expiry; service recreation discards silence and restores ringing. System volume is never changed. Ringtone fallback and audio focus/player cleanup remain in place.
 
-## Commands and verification
+## Device checks
 
-| Command | Purpose and result |
-| --- | --- |
-| `git diff --check`, `git diff`, `git status --short` | Review existing changes and confirm whitespace/scope before checkpointing and at delivery. |
-| `git add -- <application paths>`; `git commit -m "Checkpoint alarm readiness and isolated test alarms"` | Preserve the preceding feature work while excluding unrelated folders and build output. |
-| `git switch -c codex/gradual-volume-wash-timeout` | Isolate this feature on its own branch. |
-| `npx prettier --write <changed JS/TS files>` | Format only the modified JavaScript/TypeScript files. |
-| `npx expo lint` | Check lint/React-hook correctness. Passed after correcting hook/ref usage. |
-| `npx tsc --noEmit` | Check TypeScript interfaces and call sites. Passed. |
-| `npm test` | Run domain tests. All 50 passed, including gain timing, snapshot compatibility and attempt identity. |
-| `python tests/database_test.py` | Exercise the actual migration/upsert SQL. All 12 passed, including defaults, constraints, updates and existing-data preservation. No app Python runtime is introduced. |
-| `npx expo export --platform web --output-dir dist/gradual-wash-web` | Produce the production browser bundle used by integration checks. Passed. |
-| `node scripts/readiness-qa.cjs dist/gradual-wash-web` | Verify default/persisted volume and snooze controls; actual foreground player gain at start/15s/30s; diagnostic countdown/cancel/restart/expiry/isolation; QR matching, camera cleanup, real-alarm preemption and themes. Passed. |
-| `node scripts/face-wash-settings-qa.cjs dist/gradual-wash-web` | Verify detection-settings persistence, ranges, reset, test routing and themed Back backgrounds. Passed. |
-| `node scripts/customization-qa.cjs dist/gradual-wash-web` | Verify actual QR/EAN-13 pixels, duplicate/assigned matching, guide cancellation, draft preservation and theme navigation. Passed. |
-| `node scripts/check-icons.cjs` | Validate Material icon names against the installed glyph set. Passed. |
-| `npx expo export --platform android --output-dir dist/gradual-wash-android` | Verify Android JavaScript bundling. Passed; this does **not** compile Kotlin or create an APK. |
-| `node node_modules/expo-modules-autolinking/bin/expo-modules-autolinking.js resolve --platform android --json` | Confirm discovery of both local Android modules. Passed. |
-
-Direct invocations of the same local CLI scripts with the existing Node 24 runtime were also used because this machine's system `npx` starts Node 20. The runtime is `C:\Users\Optane\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe`; examples are `& '<runtime>' node_modules/expo/bin/cli lint` and `& '<runtime>' node_modules/typescript/bin/tsc --noEmit`. No system runtime, dependency or SDK upgrade was performed. Browser checks wait for an alarm's disabled state to finish saving before reloading, avoiding a test race with asynchronous persistence.
-
-## Native and phone checks still required
-
-This machine has no JDK, Android SDK, Gradle cache, Kotlin compiler or ADB. Native compilation and Android execution are **unverified**. Added JUnit cases in `FaceWashWindowTest.kt` cover exact deadline boundaries, stale occurrence/attempt rejection, fresh-attempt completion, ramp bounds and silence precedence; they have not been run here. Existing native gesture tests must also run. After generating the Android project through Expo in a toolchain-enabled environment, run `:expo-alarm-clock:testDebugUnitTest`, `:expo-face-wash:testDebugUnitTest` and `:app:assembleDebug` with the generated Gradle wrapper. Never edit generated native project files by hand.
-
-Install a new Android development/standalone build and check:
+See the [test commands](../CONTRIBUTING.md). On a phone, check the following behaviors.
 
 1. OFF means normal volume; ON rises over 30 seconds for selected, system-default and fallback tones. Verify snooze, repeated alarms and reboot restoration preserve the option and schedules.
 2. An unassigned code never starts silence. A correct QR/barcode pauses both sound and vibration, starts the visible 20-second deadline immediately and retains configured required motions.
@@ -65,5 +36,3 @@ Install a new Android development/standalone build and check:
 4. Exercise Back, app background/lock, denied/revoked camera permission, camera initialization/inference failure, JS stall/restart and native service recreation. Confirm camera cleanup, ringing recovery and no prolonged silent state.
 5. Deliver stale success/abort/timeout callbacks after a new attempt, snooze, queued alarm and new same-alarm occurrence. They must not stop or mute the new occurrence. Confirm diagnostic expiry/Stop Test never changes the source alarm or stops a real alarm.
 6. Use the emergency hold throughout failure/expiry paths; verify continuous-hold behavior, sound/vibration/focus cleanup and dark/light transitions.
-
-Passing source/browser checks does not establish native alarm reliability. No APK was generated or uploaded by this implementation.

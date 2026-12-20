@@ -23,8 +23,8 @@ npx expo lint
 npx tsc --noEmit
 npm test
 python tests/database_test.py
-npx expo export --platform web --output-dir dist/snackbar-web
-node scripts/snackbar-qa.cjs
+npx expo export --platform web --output-dir dist/web
+npm run test:browser
 ```
 
 The browser test uses a mobile viewport and real app/database/actions. It checks creation, editing, toggles, auto-dismiss, deletion expiry/reload, restoration, a restored alarm actually firing after controlled clock advancement, QR save/rename/delete/Undo and light/dark styling. Camera hardware is represented by a stream of actual QR pixels; decoding and hashing are real. Native Android scheduling and screen-reader behavior still need phone verification.

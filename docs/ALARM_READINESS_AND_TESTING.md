@@ -2,11 +2,6 @@
 
 Test alarms also snapshot the selected wake-up exercise and repetition count. See [Wake-up challenges](WAKE_UP_CHALLENGES.md).
 
-
-## Checkpoint and scope
-
-The completed ringtone/barcode/Face Wash guide work was committed first as `9780c70`. This work is on `codex/alarm-readiness-test`. Prototype/design folders remain local and untouched. Generated native projects, credentials, and build outputs are excluded. No EAS build is submitted by this task.
-
 ## Settings → Alarm reliability
 
 Readiness appears only in Settings. The native Android module reads exact-alarm access, app notification permission, the ringing notification channel and group, full-screen access, alarm-stream volume and mute, app background restriction, battery optimization, and Battery Saver. Camera permission is checked when an enabled saved alarm requires scanning or Face Wash. Each native query fails independently to `null`; the UI never turns a failed query into a passed check.
@@ -25,7 +20,7 @@ Each test gets a new `test:<UUID>` occurrence. It snapshots the source alarm's r
 
 On Android the test uses the normal scheduler → receiver → foreground playback service, including ringtone fallback, alarm audio attributes, vibration and notification. Exact-alarm and notification/channel access are checked at startup. Missing access or scheduling errors are handled; partial test state is compensated without touching another alarm. A real alarm or timer always takes priority over a test. Starting another test while one is pending/ringing or another alarm/timer is ringing is rejected in JavaScript and again natively.
 
-The ringing UI and notification identify **Test alarm**. The normal QR/barcode → Face Wash dismissal flow remains available, with audio continuing after code success for a Face Wash alarm. **Stop Test** is available on ringing, scanner (including permission failures), Face Wash (including failures), and emergency screens. Face Wash stopping releases the native preview and gain lease; ordinary blur/unmount cleanup applies throughout. This cancellation operation verifies the exact test ID and native test flag and cannot stop a real alarm. Ordinary alarms still require their normal challenge/emergency dismissal.
+The ringing UI and notification identify **Test alarm**. The normal QR/barcode → Face Wash dismissal flow remains available, with sound and vibration paused for the timed movement challenge. **Stop Test** is available on ringing, scanner (including permission failures), Face Wash (including failures), and emergency screens. Stopping a challenge releases the camera and clears the attempt; ordinary blur/unmount cleanup applies throughout. This cancellation operation verifies the exact test ID and native test flag and cannot stop a real alarm. Ordinary alarms still require their normal challenge/emergency dismissal.
 
 ## Persistence, expiry, recovery
 
@@ -37,24 +32,7 @@ The foreground service expires tests through a native handler even without JavaS
 
 Expo Go/web/iOS run an explicitly labeled **foreground preview** using the existing preview chime. It preserves saved alarms and uses the same code matching/dismissal guards and test expiry, but cannot validate Android permissions, background delivery, selected phone ringtones or native Face Wash. App startup/foreground checks clean expired preview sessions. A snapshot never bypasses the Face Wash capability test required when saving/enabling the source feature.
 
-## Commands and validation
-
-- `git add --update` plus the explicit prior-feature file list, `git diff --cached --check`, and `git commit` saved the customization checkpoint; `git switch -c codex/alarm-readiness-test` isolated this feature.
-- `npx prettier --write` on changed source/QA files applies existing project formatting.
-- `npx expo lint` and `npx tsc --noEmit` check lint and TypeScript errors.
-- `npm test` checks readiness classification, muted/invalid volume results, isolated snapshots, test-ID guards, startup rollback and recovery, plus existing domain regressions.
-- `python tests/database_test.py` runs actual SQLite migration/repository tests to confirm existing alarms and assignments are preserved.
-- `npx expo export --platform web --output-dir dist/readiness-web` creates the release-mode bundle used by browser checks. `node scripts/readiness-qa.cjs` exercises the public test button, cancellation, disabled-source preservation, restart/expiry, real QR pixels, wrong-code rejection, scanner cancellation, real-alarm priority and light/dark Settings. Camera hardware is substituted with a canvas stream; detection results are not mocked.
-- `node scripts/face-wash-settings-qa.cjs dist/readiness-web` and `node scripts/customization-qa.cjs dist/readiness-web` check existing settings, guide, scanning, persistence and themed Back behavior after integration.
-- Android JavaScript export and local Expo module autolinking verify bundling/discovery. They do not compile Kotlin or produce an APK. `node scripts/check-icons.cjs` validates Material icon names.
-
-Expo CLI runs with the existing Codex Node 24 runtime prepended to the process-local PATH where needed; the system Node installation is unchanged. All test/export artifacts stay in ignored `dist/` or existing preview directories.
-
-Implementation checks passed: 47 domain tests, 11 SQLite tests, the readiness/testing browser suite, both existing customization/Face Wash settings browser suites, web and Android JavaScript exports, Material icon validation, and discovery of both local Android modules. These browser checks use the release bundle, so the public test button is verified outside `__DEV__`.
-
-## Android verification still required
-
-This machine has no Java, Gradle, Android SDK/ADB or physical phone connected. Native compilation, gesture unit tests, and phone behavior remain unverified. Build an updated APK/development build before checking:
+## Phone checks
 
 1. Deny/revoke each permission, disable the alarm notification channel/group, mute/set alarm volume to zero, and change battery/background settings. Verify statuses, repair destinations, failure handling and foreground refresh; test at least one Xiaomi/Redmi-class phone.
 2. Test an enabled and a disabled source alarm with distinct ringtone/vibration settings. Confirm the source's saved state and next occurrence remain unchanged after cancellation, completion, expiry, restart and reboot.

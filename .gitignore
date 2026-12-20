@@ -15,3 +15,14 @@ preview-*.json
 
 expo-env.d.ts
 # @end expo-cli
+
+# Local signing and build artifacts
+*.keystore
+*.jks
+*.apk
+*.aab
+credentials.json
+
+# Local research and design work
+/Face wash detection testing/
+/stitch_qr_alarm_app_ui/

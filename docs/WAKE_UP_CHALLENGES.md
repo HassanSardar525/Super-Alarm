@@ -19,7 +19,7 @@ The assigned code starts an occurrence-specific silent window. Native Android en
 npx eas-cli@latest build --platform android --profile preview-arm64
 ```
 
-The `preview-arm64` profile uses an Expo config plugin to include only `arm64-v8a` native libraries and enable R8 and resource shrinking. The baseline APK was 188.8 MB. Its three other architecture folders accounted for 112.2 MB, which suggests approximately 77 MB after architecture filtering alone. Lossless PNG recompression saved about 8 KB in source assets. Measure the signed output to establish the actual size and the effect of shrinking. The original 65–75 MB target is an estimate.
+The `preview-arm64` profile uses an Expo config plugin to include only `arm64-v8a` native libraries and enable R8 and resource shrinking. The signed ARM64 APK from commit `5bff315` measured 64,173,139 bytes (64.17 MB). The previous universal build measured 188.77 MB. See [Android build instructions](EAS_APK_BUILD.md) to reproduce the compact profile.
 
 Use `preview` for a universal APK or `production` for a Play Store app bundle.
 
@@ -31,4 +31,4 @@ Use `preview` for a universal APK or `production` for a Play Store app bundle.
 
 ## Verification results
 
-Expo lint, TypeScript, 51 domain tests, 13 SQLite tests, and five browser suites passed. The 19 Kotlin unit cases ran on the JVM, including the existing wash logic, exercise pose and rep logic, and both native deadline lengths. Expo exported the Android and web JavaScript bundles, resolved both native modules, and produced the expected ARM64 and shrinking settings during config introspection. Full Android release compilation, the signed size, and the Redmi install and camera checks remain pending.
+Expo lint, TypeScript, 51 domain tests, 13 SQLite tests, and five browser suites passed. The 19 Kotlin unit cases ran on the JVM, including the existing wash logic, exercise pose and rep logic, and both native deadline lengths. Expo exported the Android and web JavaScript bundles, resolved both native modules, and produced the expected ARM64 and shrinking settings during config introspection. The Android release compiled on EAS and passed APK signature and archive verification. Redmi installation and movement detection still need device verification.

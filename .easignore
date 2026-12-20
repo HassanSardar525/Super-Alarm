@@ -14,3 +14,14 @@ expo-env.d.ts
 # Desktop prototypes and design references are not Android build inputs.
 /Face wash detection testing/
 /stitch_qr_alarm_app_ui/
+
+# Local signing and build artifacts
+*.keystore
+*.jks
+*.apk
+*.aab
+credentials.json
+
+# Repository presentation assets
+/docs/images/
+/.github/
