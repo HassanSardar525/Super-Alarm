@@ -13,6 +13,8 @@ export type FaceWashRuntime = {
   alarmId: string;
   occurrenceId: string;
   attempt: FaceWashAttempt | null;
+  emergencyDismissEnabled?: boolean;
+  recoveryAvailable?: boolean;
 };
 export function sameWashAttempt(a: FaceWashAttempt | null, b: FaceWashAttempt | null) {
   return (

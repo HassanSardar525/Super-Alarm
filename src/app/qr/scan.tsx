@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { BackHandler } from 'react-native';
+import { Button } from 'react-native-paper';
+import * as Crypto from 'expo-crypto';
 import { router } from 'expo-router';
 import { QRScanner } from '@/components/QRScanner';
 import { useApp } from '@/store/AppProvider';
@@ -8,6 +10,7 @@ import { StopAlarmTest } from '@/components/StopAlarmTest';
 export default function DismissScanner() {
   const app = useApp(),
     completed = useRef(false);
+  const scannerSession = useRef<{ occurrence: string; id: string } | null>(null);
   const alarm = app.activeAlarm;
   const names = app.activeCodes
     .filter((q) => alarm?.qrIds.includes(q.id))
@@ -36,8 +39,26 @@ export default function DismissScanner() {
   );
   return (
     <QRScanner
-      key={app.activeId}
-      accessory={<StopAlarmTest expectedId={app.activeId} />}
+      key={app.activeOccurrence ?? app.activeId}
+      accessory={
+        <>
+          <StopAlarmTest expectedId={app.activeId} />
+          {app.emergencyAvailable && (
+            <Button mode="contained-tonal" onPress={() => router.replace('/alarm/emergency')}>
+              Emergency Dismiss
+            </Button>
+          )}
+        </>
+      }
+      onCameraFailure={() => {
+        if (!app.activeId || !app.activeOccurrence) return;
+        if (scannerSession.current?.occurrence !== app.activeOccurrence) {
+          scannerSession.current = { occurrence: app.activeOccurrence, id: Crypto.randomUUID() };
+        }
+        void app
+          .recordCameraFailure(app.activeId, app.activeOccurrence, scannerSession.current.id, null)
+          .catch(console.error);
+      }}
       locked
       description={`Scan ${names || 'an assigned QR code or barcode'} ${alarm?.faceWashEnabled ? 'to start your wake-up challenge' : 'to stop your alarm'}.`}
       onClose={() => router.replace('/alarm/ringing')}

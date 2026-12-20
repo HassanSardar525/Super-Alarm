@@ -10,7 +10,8 @@ data class AlarmConfig(
   val snoozeMinutes: Int, val kind: String, val revision: Long, val snoozed: Boolean = false,
   val ringtoneUri: String? = null, val isTest: Boolean = false, val testExpiresAt: Long = 0,
   val gradualVolume: Boolean = false, val faceWashEnabled: Boolean = false,
-  val occurrenceId: String = "", val exercise: String? = null
+  val occurrenceId: String = "", val exercise: String? = null,
+  val qrRequired: Boolean = faceWashEnabled, val emergencyDismissEnabled: Boolean = true
 ) {
   fun json(): JSONObject = JSONObject().put("id", id).put("triggerAt", triggerAt).put("hour", hour)
     .put("minute", minute).put("label", label).put("repeatDays", JSONArray(repeatDays))
@@ -19,6 +20,7 @@ data class AlarmConfig(
     .put("ringtoneUri", ringtoneUri ?: JSONObject.NULL)
     .put("isTest", isTest).put("testExpiresAt", testExpiresAt)
     .put("gradualVolume", gradualVolume).put("faceWashEnabled", faceWashEnabled)
+    .put("qrRequired", qrRequired).put("emergencyDismissEnabled", emergencyDismissEnabled)
     .put("occurrenceId", occurrenceId).put("exercise", exercise ?: JSONObject.NULL)
 
   fun next(now: Long = System.currentTimeMillis()): Long {
@@ -45,7 +47,9 @@ data class AlarmConfig(
         data.optBoolean("isTest", false), data.optLong("testExpiresAt", 0),
         data.optBoolean("gradualVolume", false), data.optBoolean("faceWashEnabled", false),
         data.optString("occurrenceId", ""),
-        if (data.isNull("exercise")) null else data.getString("exercise"))
+        if (data.isNull("exercise")) null else data.getString("exercise"),
+        data.optBoolean("qrRequired", data.optBoolean("faceWashEnabled")),
+        data.optBoolean("emergencyDismissEnabled", true))
       require(config.exercise == null || (config.faceWashEnabled && config.kind == "alarm" &&
         config.exercise in listOf("arm_raises", "squats", "jumping_jacks"))) { "Invalid wake-up challenge" }
       require(config.id.isNotBlank() && config.id.length <= 200) { "Invalid alarm ID" }

@@ -50,6 +50,7 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
         ringtoneName: 'System default',
         qrRequired: true,
         qrIds: [],
+        emergencyDismissEnabled: false,
         faceWashEnabled: false,
         faceWashRequiredCycles: app.faceWashConfig.requiredCycles,
         createdAt: Date.now(),
@@ -308,6 +309,22 @@ export function AlarmEditor({ existing }: { existing?: Alarm }) {
         </View>
         <Divider />
         <View style={{ padding: 20, gap: 12 }}>
+          <View style={styles.row}>
+            <Text variant="titleMedium" style={{ flex: 1 }}>
+              Allow emergency dismissal
+            </Text>
+            <Switch
+              accessibilityLabel="Allow emergency dismissal"
+              value={draft.emergencyDismissEnabled ?? true}
+              onValueChange={(emergencyDismissEnabled) => change({ emergencyDismissEnabled })}
+              disabled={busy}
+            />
+          </View>
+          <Text style={{ color: theme.colors.onSurfaceVariant }}>
+            Hold for ten seconds to stop this alarm. When off, recovery is available only after two
+            confirmed camera failures on Android.
+          </Text>
+          <Divider />
           <Text variant="titleMedium">Wake-up Challenge</Text>
           <Text style={{ color: theme.colors.onSurfaceVariant, lineHeight: 22 }}>
             {draft.qrRequired

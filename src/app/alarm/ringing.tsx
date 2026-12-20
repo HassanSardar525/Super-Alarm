@@ -32,13 +32,15 @@ export default function Ringing() {
   return (
     <Screen>
       <StopAlarmTest expectedId={app.activeId} />
-      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 12 }}>
-        <IconButton
-          icon="dots-vertical"
-          accessibilityLabel="Emergency dismissal"
-          onPress={() => router.push('/alarm/emergency')}
-        />
-      </View>
+      {app.emergencyAvailable && (
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 12 }}>
+          <IconButton
+            icon="dots-vertical"
+            accessibilityLabel="Emergency dismissal"
+            onPress={() => router.push('/alarm/emergency')}
+          />
+        </View>
+      )}
       <View
         style={{ flex: 1, padding: 28, justifyContent: 'center', alignItems: 'center', gap: 18 }}
       >
@@ -87,13 +89,15 @@ export default function Ringing() {
           icon={washRequired ? 'camera-outline' : alarm?.qrRequired ? 'qrcode-scan' : 'check'}
           contentStyle={{ height: 60 }}
           loading={busy}
-          disabled={busy}
+          disabled={busy || !app.activeOccurrence}
           onPress={() =>
             washRequired
               ? router.push('/alarm/face-wash')
               : alarm?.qrRequired
                 ? router.push('/qr/scan')
-                : act(() => app.stopActive('normal', app.activeId ?? undefined))
+                : act(() =>
+                    app.stopActive('normal', app.activeId ?? undefined, app.activeOccurrence),
+                  )
           }
         >
           {washRequired

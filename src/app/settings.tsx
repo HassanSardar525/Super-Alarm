@@ -1,15 +1,27 @@
-import { View } from 'react-native';
-import { Button, IconButton, SegmentedButtons, Text, useTheme } from 'react-native-paper';
+import { useColorScheme, View } from 'react-native';
+import {
+  Button,
+  IconButton,
+  Icon,
+  TouchableRipple,
+  SegmentedButtons,
+  Text,
+  useTheme,
+} from 'react-native-paper';
 import { Screen, Header, Card, styles } from '@/components/common';
 import { useApp, reportError } from '@/store/AppProvider';
 import { AlarmReadinessCard } from '@/components/AlarmReadinessCard';
 import { AlarmTestControls } from '@/components/AlarmTestControls';
 import type { ThemeMode } from '@/types';
 import { router } from 'expo-router';
+import { makeTheme } from '@/theme';
+import { PALETTES, readPalette, type Palette } from '@/theme/colors';
+import { useSystemColors } from '@/theme/useSystemColors';
 import { isFaceWashValidated } from '@/features/face-wash/config';
 export default function Settings() {
   const app = useApp(),
     theme = useTheme();
+  const systemTones = useSystemColors(useColorScheme());
   return (
     <Screen scroll>
       <Header title="Settings" back />
@@ -26,6 +38,52 @@ export default function Settings() {
             { value: 'dark', label: 'Dark', icon: 'weather-night' },
           ]}
         />
+        <View accessibilityRole="radiogroup">
+          {Object.entries(PALETTES).map(([id, label]) => {
+            const preview = makeTheme(theme.dark, id as Palette, systemTones).colors;
+            return (
+              <TouchableRipple
+                key={id}
+                accessibilityRole="radio"
+                aria-checked={app.palette === id}
+                accessibilityLabel={label}
+                onPress={() => void app.setPalette(readPalette(id)).catch(reportError)}
+              >
+                <View style={[styles.row, { minHeight: 48, paddingHorizontal: 8, gap: 12 }]}>
+                  <View
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
+                    style={{
+                      width: 30,
+                      height: 24,
+                      flexDirection: 'row',
+                      overflow: 'hidden',
+                      borderWidth: 1,
+                      borderColor: theme.colors.outline,
+                      borderRadius: 8,
+                    }}
+                  >
+                    <View style={{ flex: 1, backgroundColor: preview.primary }} />
+                    <View style={{ flex: 1, backgroundColor: preview.primaryContainer }} />
+                  </View>
+                  <Text style={{ flex: 1 }}>{label}</Text>
+                  <Icon
+                    source={app.palette === id ? 'radiobox-marked' : 'radiobox-blank'}
+                    color={
+                      app.palette === id ? theme.colors.primary : theme.colors.onSurfaceVariant
+                    }
+                    size={22}
+                  />
+                </View>
+              </TouchableRipple>
+            );
+          })}
+        </View>
+        <Text style={{ color: theme.colors.onSurfaceVariant }}>
+          {systemTones
+            ? 'Material You uses your Android wallpaper colors.'
+            : 'Material You uses Purple when Android wallpaper colors are unavailable.'}
+        </Text>
       </Card>
       <AlarmReadinessCard />
       <AlarmTestControls />

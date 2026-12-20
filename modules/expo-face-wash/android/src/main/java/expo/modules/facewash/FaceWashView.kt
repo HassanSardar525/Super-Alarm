@@ -69,7 +69,7 @@ class FaceWashView(context: Context, appContext: AppContext) : ExpoView(context,
       when {
         !firstResult && now - startedAt > 12000 -> fail("Camera or detection startup timed out")
         firstResult && now - lastFrame > 8000 -> fail("Camera stopped responding")
-        firstResult && now - lastUsable > 20000 -> fail("We couldn't see your face, shoulders and hand reliably. Check the lighting and phone position.")
+        firstResult && now - lastUsable > 20000 -> fail("Keep the required body parts in view. Check the lighting and phone position.", technical = false)
       }
       if (running) main.postDelayed(this, 1000)
     }
@@ -78,7 +78,7 @@ class FaceWashView(context: Context, appContext: AppContext) : ExpoView(context,
   fun configure(data: Map<String, Any?>) {
     if (running || terminal) return
     try { config = WashConfig.from(data) }
-    catch (e: Exception) { fail("Detection settings are unavailable", e) }
+    catch (e: Exception) { fail("Detection settings are unavailable", e, technical = false) }
   }
   override fun onAttachedToWindow() { super.onAttachedToWindow(); startIfReady() }
   override fun onDetachedFromWindow() { stop(); super.onDetachedFromWindow() }
@@ -87,7 +87,7 @@ class FaceWashView(context: Context, appContext: AppContext) : ExpoView(context,
     val settings = config ?: return
     if (!isAttachedToWindow || running || terminal) return
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-      fail("Camera access is required. Open Settings to allow camera access."); return
+      fail("Camera access is required. Open Settings to allow camera access.", technical = false); return
     }
     val owner = appContext.currentActivity as? LifecycleOwner
     if (owner == null) { fail("Camera screen is unavailable"); return }
@@ -131,7 +131,7 @@ class FaceWashView(context: Context, appContext: AppContext) : ExpoView(context,
           cameraState = camera.cameraInfo.cameraState
           cameraObserver = observer
           cameraState!!.observe(owner, observer)
-        } catch (e: Exception) { fail("Camera is unavailable. Try again or use emergency dismissal.", e) }
+        } catch (e: Exception) { fail("Camera is unavailable. Close other camera apps and try again.", e) }
       }, ContextCompat.getMainExecutor(context))
     } catch (e: Exception) { fail("Face Wash Detection could not start", e) }
   }
@@ -205,15 +205,15 @@ class FaceWashView(context: Context, appContext: AppContext) : ExpoView(context,
     onStatus(event)
   }
 
-  private fun emit(status: String, message: String) {
+  private fun emit(status: String, message: String, technical: Boolean = false) {
     onStatus(mapOf("status" to status, "cycles" to (exerciseGesture?.cycles ?: gesture?.cycles ?: 0),
       "requiredCycles" to (config?.requiredCycles ?: 3), "faceVisible" to false,
-      "shouldersVisible" to false, "wristVisible" to false, "message" to message))
+      "shouldersVisible" to false, "wristVisible" to false, "message" to message, "technicalFailure" to technical))
   }
-  private fun fail(message: String, error: Exception? = null) {
+  private fun fail(message: String, error: Exception? = null, technical: Boolean = true) {
     if (terminal) return
     if (error != null) Log.e("FaceWash", message, error)
-    emit("error", message)
+    emit("error", message, technical)
     stop()
   }
   fun stop() {

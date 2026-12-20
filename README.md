@@ -25,13 +25,15 @@ Put a barcode on the coffee tin or a QR code on the bathroom mirror. When the al
 | Squats | Lower your hips and stand up, viewed from the side | 5 | 45 sec |
 | Jumping Jacks | Spread your feet with hands overhead, then return | 10 | 45 sec |
 
-Sound and vibration pause as soon as the assigned code matches. If time runs out or you leave the challenge, the alarm rings again and requires a fresh scan. **Emergency Dismiss** is available with a continuous ten-second hold.
+Sound and vibration pause as soon as the assigned code matches. If time runs out or you leave the challenge, the alarm rings again and requires a fresh scan. **Allow emergency dismissal** is an opt-in setting for new alarms. Android also offers the ten-second hold after two confirmed camera failures in the same alarm occurrence.
 
 ## What runs on your phone
 
 - **Private by design.** The Android app runs pose detection offline using CameraX and ML Kit. Camera frames stay in memory. Saved tags contain a name, format and hash of the scanned text, so you can match a code without storing the original text.
 - **A different routine for each alarm.** Choose a ringtone, repeat days, vibration, a 30-second volume rise and a 5-, 10- or 15-minute snooze. A timer and stopwatch are also included.
 - **Check before bedtime.** Open **Settings → Alarm reliability** to review permissions, alarm volume and battery restrictions. Test a locked-screen alarm on your own phone. Delivery depends on Android and manufacturer settings.
+
+In **Settings → Appearance**, choose a color palette and keep light, dark or system mode. Mint is the default. Material You follows Android’s wallpaper colors when available and uses Purple on other devices.
 
 ## Run from source
 

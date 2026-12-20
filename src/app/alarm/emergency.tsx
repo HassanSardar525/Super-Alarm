@@ -1,14 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState, BackHandler, Pressable, View } from 'react-native';
 import { Button, ProgressBar, Text, useTheme } from 'react-native-paper';
-import { router } from 'expo-router';
+import { Redirect, router, useIsFocused } from 'expo-router';
 import { Screen, Header, Card } from '@/components/common';
 import { useApp, reportError } from '@/store/AppProvider';
 import { success } from '@/services/feedback';
-import { StopAlarmTest } from '@/components/StopAlarmTest';
 export default function Emergency() {
-  const app = useApp(),
-    theme = useTheme();
+  const app = useApp();
+  const focused = useIsFocused();
+  if (!app.activeId || !app.activeOccurrence || !app.emergencyAvailable)
+    return <Redirect href={app.activeId ? '/alarm/ringing' : '/'} />;
+  return focused ? (
+    <EmergencyHold key={app.activeOccurrence} id={app.activeId} occurrence={app.activeOccurrence} />
+  ) : null;
+}
+
+function EmergencyHold({ id, occurrence }: { id: string; occurrence: string }) {
+  const app = useApp();
+  const theme = useTheme();
   const [progress, setProgress] = useState(0),
     [busy, setBusy] = useState(false);
   const interval = useRef<ReturnType<typeof setInterval> | null>(null),
@@ -35,16 +44,20 @@ export default function Emergency() {
     };
   }, []);
   const hold = () => {
-    if (busy || interval.current) return;
-    start.current = Date.now();
+    if (busy || interval.current || AppState.currentState !== 'active') return;
+    start.current = performance.now();
     interval.current = setInterval(() => {
-      const fraction = Math.min(1, (Date.now() - start.current) / 10000);
+      if (AppState.currentState !== 'active') {
+        cancel();
+        return;
+      }
+      const fraction = Math.min(1, (performance.now() - start.current) / 10000);
       setProgress(fraction);
       if (fraction >= 1) {
         cancel();
         setBusy(true);
         void app
-          .stopActive('emergency', app.activeId ?? undefined)
+          .stopActive('emergency', id, occurrence)
           .then(() => {
             success();
             router.replace('/');
@@ -56,11 +69,14 @@ export default function Emergency() {
   };
   return (
     <Screen>
-      <StopAlarmTest expectedId={app.activeId} />
       <Header title="Emergency dismiss" />
       <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
         <Card>
-          <Text variant="headlineSmall">Having trouble dismissing?</Text>
+          <Text variant="headlineSmall">
+            {app.cameraRecoveryAvailable
+              ? 'Camera recovery available'
+              : 'Having trouble dismissing?'}
+          </Text>
           <Text style={{ color: theme.colors.onSurfaceVariant, lineHeight: 24 }}>
             Use this if your QR or camera challenge is unavailable. Hold the button continuously for
             10 seconds. Releasing it resets the countdown.

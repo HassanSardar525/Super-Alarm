@@ -17,7 +17,9 @@ let browser, page;
       server.once('exit', (code) => reject(new Error(`Preview server exited ${code}`)));
     });
     browser = await chromium.launch({
-      ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
+      ...(process.env.CHROME_PATH
+        ? { executablePath: process.env.CHROME_PATH }
+        : { channel: 'chrome' }),
       headless: true,
     });
     const context = await browser.newContext({
@@ -123,6 +125,11 @@ let browser, page;
     await page.getByRole('textbox').fill('Diagnostic source');
     const gradual = () =>
       page.getByRole('switch', { name: 'Gradually increase volume', exact: true });
+    const emergency = () =>
+      page.getByRole('switch', { name: 'Allow emergency dismissal', exact: true });
+    await expect(emergency()).not.toBeChecked();
+    await emergency().click();
+    await expect(emergency()).toBeChecked();
     await expect(gradual()).not.toBeChecked();
     await gradual().click();
     await expect(page.getByRole('switch', { name: 'Allow snooze', exact: true })).toBeChecked();
@@ -138,6 +145,7 @@ let browser, page;
     await page.reload();
     await page.getByRole('button', { name: /^Edit Diagnostic source,/ }).click();
     await expect(gradual()).toBeChecked();
+    await expect(emergency()).toBeChecked();
     await expect(page.getByRole('switch', { name: 'Allow snooze', exact: true })).toBeChecked();
     await button('Go back').click();
     await settings();
@@ -243,7 +251,20 @@ let browser, page;
     await page.clock.fastForward(45000);
     await expect(button('Stop Test')).not.toBeVisible();
     await expect(button('Dismiss alarm')).toBeVisible();
-    await button('Dismiss alarm').click();
+    await button('Emergency dismissal').click();
+    const hold = button('Hold for ten seconds to dismiss the alarm');
+    const bounds = await hold.boundingBox();
+    if (!bounds) throw new Error('Emergency hold was not visible');
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    await page.clock.runFor(9000);
+    await expect(hold).toContainText('Keep holding');
+    await page.mouse.up();
+    await expect(hold).toContainText('Hold to dismiss');
+    await page.mouse.down();
+    await page.clock.runFor(10200);
+    await page.mouse.up();
+    await expect(button('Settings')).toBeVisible();
     await settings();
     for (const mode of ['Light', 'Dark']) {
       await button(mode).click();

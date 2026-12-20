@@ -44,7 +44,9 @@ let browser, page;
       [...digits.slice(7)].map((digit) => invert(left[Number(digit)])).join('') +
       '101';
     browser = await chromium.launch({
-      ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
+      ...(process.env.CHROME_PATH
+        ? { executablePath: process.env.CHROME_PATH }
+        : { channel: 'chrome' }),
       headless: true,
     });
     const context = await browser.newContext({
@@ -141,7 +143,13 @@ let browser, page;
     await scanSave('Mirror QR', 'QR detected');
     await button('Options for Soap tag').click();
     await page.getByRole('menuitem', { name: /Rename/ }).click();
-    await page.getByRole('textbox').last().fill('Soap bottle');
+    await expect(page.getByRole('heading', { name: 'Rename code' })).toBeVisible();
+    const rename = page.getByRole('textbox').last();
+    await expect(rename).toHaveValue('Soap tag');
+    await rename.press('ControlOrMeta+a');
+    await rename.press('Backspace');
+    await rename.fill('Soap bottle');
+    await expect(rename).toHaveValue('Soap bottle');
     await button('Save').click();
     await button('Options for Soap bottle').click();
     await page.getByRole('menuitem', { name: /Delete/ }).click();

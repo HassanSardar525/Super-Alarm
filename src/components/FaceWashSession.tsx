@@ -36,6 +36,7 @@ export function FaceWashSession({
   onSuccess,
   onCancel,
   onEmergency,
+  onCameraFailure,
   washAttempt,
   onAbort,
   savedConfig,
@@ -46,6 +47,7 @@ export function FaceWashSession({
   onSuccess(): Promise<void>;
   onCancel(): void;
   onEmergency?: () => void;
+  onCameraFailure?: () => Promise<void>;
   washAttempt?: FaceWashAttempt;
   onAbort?: () => Promise<void>;
   savedConfig?: FaceWashConfig;
@@ -87,7 +89,7 @@ export function FaceWashSession({
     const timeout = setTimeout(() => {
       if (!cancelled) {
         cancelled = true;
-        setError('Face Wash Detection startup timed out. Try again or use emergency dismissal.');
+        setError('Detection startup timed out. Try again.');
       }
     }, 12000);
     void (async () => {
@@ -155,7 +157,7 @@ export function FaceWashSession({
     if (!running) return;
     // Also guards a native bridge/view that never sends its first event.
     const startup = setTimeout(() => {
-      setError('Camera or detection startup timed out. Try again or use emergency dismissal.');
+      setError('Camera or detection startup timed out. Try again.');
     }, 15000);
     if (event && event.status !== 'initializing') clearTimeout(startup);
     return () => clearTimeout(startup);
@@ -221,7 +223,7 @@ export function FaceWashSession({
           </Text>
         </Card>
       )}
-      {alarm && (
+      {alarm && onEmergency && (
         <Button mode="outlined" icon="lifebuoy" onPress={onEmergency}>
           Emergency Dismiss
         </Button>
@@ -269,7 +271,7 @@ export function FaceWashSession({
             <Text>
               Detection stopped after two attempts.{' '}
               {alarm
-                ? 'Use emergency dismissal, then test again in Settings.'
+                ? 'Return to the scanner and try again.'
                 : 'Cancel and test again after checking your camera.'}
             </Text>
           )}
@@ -294,7 +296,11 @@ export function FaceWashSession({
                 onStatus={({ nativeEvent }) => {
                   if (!running || AppState.currentState !== 'active' || completed.current) return;
                   setEvent(nativeEvent);
-                  if (nativeEvent.status === 'error') setError(nativeEvent.message);
+                  if (nativeEvent.status === 'error') {
+                    // Queue the failure before rendering the error, which aborts the attempt.
+                    if (nativeEvent.technicalFailure) void onCameraFailure?.().catch(console.error);
+                    setError(nativeEvent.message);
+                  }
                   if (nativeEvent.status === 'success') void succeed();
                 }}
               />
@@ -349,7 +355,7 @@ export function FaceWashSession({
         <Text accessibilityLiveRegion="polite" style={{ textAlign: 'center', lineHeight: 23 }}>
           {error
             ? alarm
-              ? 'Scan again or use emergency dismissal.'
+              ? 'Return to the scanner and try again.'
               : 'You can retry detection.'
             : (event?.message ??
               details?.framing ??

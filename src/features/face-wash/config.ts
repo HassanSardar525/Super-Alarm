@@ -91,6 +91,7 @@ export type FaceWashEvent = {
   shouldersVisible: boolean;
   wristVisible: boolean;
   message: string;
+  technicalFailure?: boolean;
   debug?: {
     fps: number;
     faceConfidence: number;

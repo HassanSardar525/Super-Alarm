@@ -15,12 +15,14 @@ export function QRScanner({
   description,
   locked = false,
   accessory,
+  onCameraFailure,
 }: {
   onDetected: (hash: string, format: CodeFormat) => Promise<void>;
   onClose: () => void;
   description: string;
   locked?: boolean;
   accessory?: ReactNode;
+  onCameraFailure?: () => void;
 }) {
   const [permission, requestPermission] = useCameraPermissions();
   const [torch, setTorch] = useState(false),
@@ -127,6 +129,7 @@ export function QRScanner({
               : undefined
           }
           onMountError={(event) => {
+            if (focused && foreground && AppState.currentState === 'active') onCameraFailure?.();
             setError(event.message);
             setStatus('error');
           }}

@@ -88,6 +88,8 @@ class FaceWashAttempts(private val context: Context) {
     if (expire()) notifyPlayback()
     val active = config() ?: return@synchronized null
     mapOf("alarmId" to active.id, "occurrenceId" to active.occurrenceId,
+      "emergencyDismissEnabled" to active.emergencyDismissEnabled,
+      "recoveryAvailable" to EmergencyRecovery(context).available(active),
       "attempt" to current()?.let { snapshot(it) })
   }
   private fun snapshot(window: FaceWashWindow): Map<String, Any> = mapOf(

@@ -1,3 +1,5 @@
+import { PALETTES, readPalette } from '../src/theme/colors';
+import { paletteTones, seeds } from '../src/theme/tones';
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import {
@@ -464,6 +466,26 @@ test('emergency dismissal is available at every alarm stage', () => {
     assert.doesNotThrow(() =>
       assertDismissalAllowed({ qrRequired: true, faceWashEnabled: true }, 'emergency', stage),
     );
+});
+test('strict alarms require camera recovery before emergency dismissal', () => {
+  const strict = { ...testSource, emergencyDismissEnabled: false };
+  assert.throws(() => assertDismissalAllowed(strict, 'emergency', 'qr_required'));
+  assert.doesNotThrow(() => assertDismissalAllowed(strict, 'emergency', 'qr_required', true));
+  assert.throws(() => assertDismissalAllowed(undefined, 'emergency', 'ringing', true));
+  assert.equal(nativeConfig(strict, 1000).emergencyDismissEnabled, false);
+  assert.equal(
+    testNativeConfig(createAlarmTest('test:strict', strict, codes, FACE_WASH_DEFAULTS, 1000))
+      .emergencyDismissEnabled,
+    false,
+  );
+});
+
+test('saved palettes are validated and preset accents are distinct', () => {
+  assert.equal(readPalette('unknown'), 'mint');
+  assert.equal(readPalette('constructor'), 'mint');
+  for (const id of Object.keys(PALETTES)) assert.equal(readPalette(id), id);
+  const accents = Object.values(seeds).map((seed) => paletteTones(seed).accent1[8]);
+  assert.equal(new Set(accents).size, 5);
 });
 test('standard and QR-only dismissal paths are preserved', () => {
   assert.doesNotThrow(() =>

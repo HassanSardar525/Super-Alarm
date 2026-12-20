@@ -52,7 +52,10 @@ export default function FaceWashChallenge() {
           : undefined
       }
       onCancel={() => router.replace('/alarm/ringing')}
-      onEmergency={() => router.replace('/alarm/emergency')}
+      onCameraFailure={async () => {
+        await app.recordCameraFailure(attempt.alarmId, attempt.occurrenceId, null, attempt.token);
+      }}
+      onEmergency={app.emergencyAvailable ? () => router.replace('/alarm/emergency') : undefined}
       onSuccess={async () => {
         if (!attempt) throw new Error('Scan your assigned code again.');
         await app.completeWash(attempt);

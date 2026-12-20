@@ -136,8 +136,8 @@ export default function FaceWashGuide() {
       ))}
       <Text style={{ lineHeight: 22, color: theme.colors.onSurfaceVariant }}>
         {!details && 'Detection checks motion, not water. '} Everything runs on your phone. No
-        camera footage is saved or uploaded. If detection fails during an alarm, hold Emergency
-        Dismiss continuously for ten seconds.
+        camera footage is saved or uploaded. If Emergency Dismiss is available, hold it continuously
+        for ten seconds.
       </Text>
       {!nativeFaceWash && (
         <Text>Testing and enabling require the Android development or standalone app.</Text>

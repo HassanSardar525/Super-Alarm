@@ -31,6 +31,16 @@ const config: ExpoConfig = {
     'expo-router',
     'expo-sqlite',
     'expo-font',
+    [
+      'expo-splash-screen',
+      {
+        image: './assets/adaptive-icon.png',
+        imageWidth: 160,
+        resizeMode: 'contain',
+        backgroundColor: '#f6f8f5',
+        dark: { backgroundColor: '#121316' },
+      },
+    ],
     'expo-asset',
     [
       'expo-camera',

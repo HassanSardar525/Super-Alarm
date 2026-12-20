@@ -1,3 +1,4 @@
+import { readPalette, type Palette } from '../theme/colors';
 import { exerciseReps } from '../features/face-wash/challenges';
 import React, {
   createContext,
@@ -30,10 +31,11 @@ import {
 } from '../features/face-wash/config';
 import {
   sameWashAttempt,
+  type FaceWashRuntime,
   requireWashAttempt,
   type FaceWashAttempt,
 } from '../features/face-wash/attempt';
-import { assertDismissalAllowed } from '../features/face-wash/dismissal';
+import { assertDismissalAllowed, canEmergencyDismiss } from '../features/face-wash/dismissal';
 import {
   ALARM_TEST_KEY,
   assertTestIdentity,
@@ -58,12 +60,15 @@ export { messageOf, reportError } from '../services/notices';
 
 type Store = {
   ready: boolean;
+  appearanceReady: boolean;
   error: string | null;
   alarms: Alarm[];
   qrs: SavedQR[];
   timer: TimerState;
   stopwatch: StopwatchState;
   mode: ThemeMode;
+  palette: Palette;
+  setPalette(palette: Palette): Promise<void>;
   onboarding: boolean;
   activeId: string | null;
   activeAlarm: Alarm | undefined;
@@ -71,6 +76,14 @@ type Store = {
   activeFaceWashConfig: FaceWashConfig;
   activeWashAttempt: FaceWashAttempt | null;
   activeOccurrence: string | null;
+  emergencyAvailable: boolean;
+  cameraRecoveryAvailable: boolean;
+  recordCameraFailure(
+    id: string,
+    occurrence: string,
+    scanner: string | null,
+    wash: string | null,
+  ): Promise<void>;
   completeWash(expected: FaceWashAttempt): Promise<void>;
   abortWash(expected: FaceWashAttempt): Promise<void>;
   testSession: AlarmTestSession | null;
@@ -97,7 +110,11 @@ type Store = {
     expectedId: string,
     expectedOccurrence: string | null,
   ): Promise<'completed' | 'face_wash_required'>;
-  stopActive(method?: 'normal' | 'emergency', expectedId?: string): Promise<void>;
+  stopActive(
+    method?: 'normal' | 'emergency',
+    expectedId?: string,
+    occurrence?: string | null,
+  ): Promise<void>;
   snoozeActive(): Promise<void>;
   testAlarm(seconds: number, id: string): Promise<void>;
 };
@@ -112,6 +129,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [stopwatch, updateStopwatch] = useState(INITIAL_STOPWATCH);
   const [mode, updateMode] = useState<ThemeMode>('system'),
     [onboarding, setOnboarding] = useState(false);
+  const [palette, updatePalette] = useState<Palette>('mint');
+  const [appearanceReady, setAppearanceReady] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [testSession, setTestSession] = useState<AlarmTestSession | null>(null);
   const hasTest = testSession !== null;
@@ -133,7 +152,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     dismissalRef.current = { id, stage };
     setDismissal({ id, stage });
   }, []);
-  const [activeOccurrence, setActiveOccurrence] = useState<string | null>(null);
+  const [nativeRuntime, setNativeRuntime] = useState<FaceWashRuntime | null>(null);
+  const activeRuntime = nativeRuntime?.alarmId === activeId ? nativeRuntime : null;
+  const [previewOccurrence, setPreviewOccurrence] = useState<string | null>(null);
+  const previewOccurrenceRef = useRef<string | null>(null);
+  const activeOccurrence = nativeAlarm ? (activeRuntime?.occurrenceId ?? null) : previewOccurrence;
   const [washAttempt, setWashAttempt] = useState<FaceWashAttempt | null>(null);
   const washRef = useRef<FaceWashAttempt | null>(null);
   const [washConfig, setWashConfig] = useState<FaceWashConfig | null>(null);
@@ -148,7 +171,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const syncWash = useCallback(async () => {
     if (!nativeAlarm || typeof nativeAlarm.getFaceWashState !== 'function') return;
     const runtime = await nativeAlarm.getFaceWashState();
-    setActiveOccurrence(runtime?.occurrenceId ?? null);
+    setNativeRuntime(runtime);
     const owned = washRef.current;
     if (runtime?.attempt && !sameWashAttempt(owned, runtime.attempt)) {
       // A new JS runtime must require a new scan, rather than inventing motion progress.
@@ -166,6 +189,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [scheduledAt, setScheduledAt] = useState<Record<string, number>>({});
   const current = useRef({ alarms, timer, activeId });
   const updateActive = useCallback((id: string | null) => {
+    if (!nativeAlarm && current.current.activeId !== id) {
+      previewOccurrenceRef.current = id ? Crypto.randomUUID() : null;
+      setPreviewOccurrence(previewOccurrenceRef.current);
+    }
     current.current.activeId = id;
     setActiveId(id);
   }, []);
@@ -255,13 +282,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void (async () => {
       try {
+        const [savedMode, savedPalette] = await Promise.all([
+          getState<ThemeMode>('theme', 'system'),
+          getState<unknown>('appearancePalette', 'mint'),
+        ]);
+        updateMode(savedMode);
+        updatePalette(readPalette(savedPalette));
+        setAppearanceReady(true);
         await reconcileConsumed();
         const all = await repository.listAlarms();
         const [
           codes,
           savedTimer,
           savedStopwatch,
-          savedMode,
           onboarded,
           previewActive,
           capability,
@@ -270,7 +303,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           repository.listQRs(),
           getState('timer', INITIAL_TIMER),
           getState('stopwatch', INITIAL_STOPWATCH),
-          getState<ThemeMode>('theme', 'system'),
           getState('onboarded', false),
           getState<string | null>('previewActive', null),
           getState('faceWashCapability', UNTESTED_FACE_WASH),
@@ -280,7 +312,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setQRs(codes);
         updateTimer(savedTimer);
         updateStopwatch(savedStopwatch);
-        updateMode(savedMode);
         setOnboarding(onboarded);
         setFaceWashCapability(capability);
         updateFaceWashConfig(normalizeFaceWashConfig(detectionConfig));
@@ -392,20 +423,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const stopActive = async (
     method: 'normal' | 'qr' | 'emergency' = 'normal',
     expectedId?: string,
+    expectedOccurrence?: string | null,
   ) => {
     const id = current.current.activeId;
     if (!id) return;
     if (expectedId && id !== expectedId) throw new Error('The active alarm has changed.');
     const alarm = resolveActiveAlarm(id, current.current.alarms, testRef.current);
+    const runtime = nativeAlarm ? await nativeAlarm.getFaceWashState() : null;
+    if (
+      nativeAlarm &&
+      (!expectedOccurrence ||
+        runtime?.alarmId !== id ||
+        runtime.occurrenceId !== expectedOccurrence)
+    )
+      throw new Error('The active alarm has changed.');
+    if (!nativeAlarm && expectedOccurrence !== previewOccurrenceRef.current)
+      throw new Error('The active alarm has changed.');
+    if (method === 'emergency' && testRef.current?.id === id)
+      throw new Error('Use Stop Test to stop a test alarm.');
     assertDismissalAllowed(
-      alarm,
+      alarm && {
+        ...alarm,
+        emergencyDismissEnabled: runtime?.emergencyDismissEnabled ?? alarm.emergencyDismissEnabled,
+      },
       method,
       dismissalRef.current.id === id ? dismissalRef.current.stage : 'ringing',
+      runtime?.recoveryAvailable === true,
     );
     if (testRef.current?.id === id) {
       await finishTest(id, true);
     } else if (nativeAlarm) {
-      await nativeAlarm.stopAlarm(id);
+      await nativeAlarm.stopAlarm(id, expectedOccurrence!, method);
       await reconcileConsumed();
     } else {
       await setState('previewActive', null);
@@ -427,17 +475,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       icon: 'check-circle-outline',
     });
   };
+  const activeAlarm = resolveActiveAlarm(activeId, alarms, testSession);
+  const cameraRecoveryAvailable = activeRuntime?.recoveryAvailable === true;
   const value: Store = {
     ready,
+    appearanceReady,
     error,
     alarms,
     qrs,
     timer,
     stopwatch,
     mode,
+    palette,
+    setPalette: (newPalette) =>
+      serial(async () => {
+        await setState('appearancePalette', newPalette);
+        updatePalette(newPalette);
+      }),
     onboarding,
     activeId,
-    activeAlarm: resolveActiveAlarm(activeId, alarms, testSession),
+    activeAlarm,
+    cameraRecoveryAvailable,
+    emergencyAvailable:
+      !!activeOccurrence &&
+      !!activeId &&
+      testSession?.id !== activeId &&
+      canEmergencyDismiss(
+        activeAlarm && {
+          ...activeAlarm,
+          emergencyDismissEnabled:
+            activeRuntime?.emergencyDismissEnabled ?? activeAlarm.emergencyDismissEnabled,
+        },
+        cameraRecoveryAvailable,
+      ),
+    recordCameraFailure: (id, occurrence, scanner, wash) =>
+      serial(async () => {
+        if (current.current.activeId !== id || !nativeAlarm?.recordCameraFailure) return;
+        await nativeAlarm.recordCameraFailure(id, occurrence, scanner, wash);
+        await syncWash();
+      }),
     activeCodes: testSession?.id === activeId ? testSession.codes : qrs,
     activeFaceWashConfig:
       washConfig ?? (testSession?.id === activeId ? testSession.faceWashConfig : faceWashConfig),
@@ -534,13 +610,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             });
             rememberWash({
               ...attempt,
-              exerciseReps: alarm.exercise ? exerciseReps(alarm.exercise, alarm.exerciseReps) : undefined,
+              exerciseReps: alarm.exercise
+                ? exerciseReps(alarm.exercise, alarm.exerciseReps)
+                : undefined,
             });
           }
           transition(id, 'face_wash_required');
           return 'face_wash_required';
         }
-        await stopActive('qr', id);
+        await stopActive('qr', id, expectedOccurrence);
         return 'completed';
       }),
     scheduledAt,
@@ -656,7 +734,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await setState('onboarded', true);
       setOnboarding(true);
     },
-    stopActive: (method, expectedId) => serial(() => stopActive(method, expectedId)),
+    stopActive: (method, expectedId, occurrence) =>
+      serial(() => stopActive(method, expectedId, occurrence)),
     snoozeActive: () =>
       serial(async () => {
         if (testRef.current?.id === current.current.activeId)

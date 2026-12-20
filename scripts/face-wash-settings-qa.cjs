@@ -36,7 +36,9 @@ const server = http.createServer((req, res) => {
       server.listen(port, '127.0.0.1', resolve);
     });
     browser = await chromium.launch({
-      ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
+      ...(process.env.CHROME_PATH
+        ? { executablePath: process.env.CHROME_PATH }
+        : { channel: 'chrome' }),
       headless: true,
     });
     const context = await browser.newContext({
@@ -152,11 +154,31 @@ const server = http.createServer((req, res) => {
       expect([...new Set(colors)]).toEqual([background]);
       await page.getByRole('button', { name: 'Detection settings', exact: true }).click();
     }
-    await page.getByText('Face Wash Detection', { exact: true }).last().scrollIntoViewIfNeeded();
-    await page.screenshot({ path: 'preview/face-wash-settings-light.png', fullPage: true });
+    await page.getByRole('button', { name: 'Go back', exact: true }).click();
+    const palette = (name) => page.getByRole('radio', { name, exact: true });
+    const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    await expect(palette('Mint')).toBeChecked();
+    await palette('Ocean').click();
+    await expect(palette('Ocean')).toBeChecked();
+    await expect.poll(background).not.toBe('rgb(246, 248, 245)');
+    const ocean = await background();
+    await page.reload();
+    await expect(palette('Ocean')).toBeChecked();
+    await expect.poll(background).toBe(ocean);
+    await palette('Purple').click();
+    await expect(palette('Purple')).toBeChecked();
+    await expect.poll(background).not.toBe(ocean);
+    const purple = await background();
+    await page.getByText('Dark', { exact: true }).click();
+    await expect.poll(background).not.toBe(purple);
+    await page.getByText('Light', { exact: true }).click();
+    await expect.poll(background).toBe(purple);
+    await palette('Material You').click();
+    await expect(palette('Material You')).toBeChecked();
+    await expect.poll(background).toBe(purple);
     expect(errors).toEqual([]);
     console.log(
-      'PASS: all six settings, SQLite reload persistence, bounds, reset persistence, test routing, and dark/light Back backgrounds.',
+      'PASS: all six settings, SQLite reload persistence, bounds, reset persistence, test routing, dark/light Back backgrounds, and palette switching, persistence and fallback.',
     );
   } finally {
     await browser?.close();

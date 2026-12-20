@@ -1,4 +1,5 @@
 import { requireOptionalNativeModule } from 'expo';
+import type { SystemTones } from '../theme/colors';
 import { Platform } from 'react-native';
 import type { NativeAlarmConfig } from '../features/alarms/native-config';
 import type { AlarmReadiness } from '../features/alarms/readiness';
@@ -20,7 +21,14 @@ type AlarmModule = {
   pickAlarmTone(existingUri: string | null): Promise<{ uri: string | null; name: string } | null>;
   scheduleAlarm(config: NativeAlarmConfig): Promise<void>;
   cancelAlarm(id: string): Promise<void>;
-  stopAlarm(id: string): Promise<void>;
+  stopAlarm(id: string, occurrence: string, method: 'normal' | 'qr' | 'emergency'): Promise<void>;
+  recordCameraFailure?(
+    id: string,
+    occurrence: string,
+    scanner: string | null,
+    wash: string | null,
+  ): Promise<void>;
+  getSystemColors?(): Promise<SystemTones | null>;
   getFaceWashState(): Promise<FaceWashRuntime | null>;
   beginFaceWashAttempt(id: string, occurrenceId: string, token: string): Promise<FaceWashAttempt>;
   completeFaceWashAttempt(id: string, occurrenceId: string, token: string): Promise<void>;

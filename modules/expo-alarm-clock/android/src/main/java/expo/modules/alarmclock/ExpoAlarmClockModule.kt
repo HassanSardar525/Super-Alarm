@@ -89,6 +89,19 @@ class ExpoAlarmClockModule : Module() {
         }
       }
     }
+    AsyncFunction("getSystemColors") {
+      if (Build.VERSION.SDK_INT < 31) null
+      else runCatching {
+        val tones = listOf(0, 10, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000)
+        listOf("accent1", "accent2", "accent3", "neutral1", "neutral2").associateWith { palette ->
+          tones.map { tone ->
+            val id = context.resources.getIdentifier("system_${palette}_$tone", "color", "android")
+            check(id != 0) { "System color unavailable" }
+            "#%06x".format(context.getColor(id) and 0xffffff)
+          }
+        }
+      }.getOrNull()
+    }
     AsyncFunction("getAlarmReadiness") { AlarmReadiness(context).snapshot() }
     AsyncFunction("openAlarmSettings") { target: String -> AlarmReadiness(context).open(target) }
     AsyncFunction("startTestAlarm") { data: Map<String, Any?> -> AlarmTests(context).start(AlarmConfig.fromJson(JSONObject(data))) }.runOnQueue(Queues.MAIN)
@@ -113,9 +126,20 @@ class ExpoAlarmClockModule : Module() {
       FaceWashAttempts(context).complete(id, occurrence, token); Unit
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("rescheduleAll") { data: List<Map<String, Any?>> -> scheduler.reconcile(data.map { AlarmConfig.fromJson(JSONObject(it)) }) }.runOnQueue(Queues.MAIN)
-    AsyncFunction("stopAlarm") { id: String ->
+    AsyncFunction("recordCameraFailure") { id: String, occurrence: String, scanner: String?, wash: String? ->
+      EmergencyRecovery(context).record(id, occurrence, scanner, wash); Unit
+    }.runOnQueue(Queues.MAIN)
+    AsyncFunction("stopAlarm") { id: String, occurrence: String, method: String ->
       synchronized(AlarmTests.lock) {
         val store = AlarmStore(context)
+        val active = store.ringing(id) ?: error("The alarm is no longer ringing.")
+        check(store.active().firstOrNull() == id && active.occurrenceId == occurrence && occurrence.isNotBlank()) {
+          "The alarm occurrence has changed."
+        }
+        check(!active.isTest && allowsDismissal(method, active.qrRequired, active.faceWashEnabled,
+          active.emergencyDismissEnabled, EmergencyRecovery(context).available(active))) {
+          "This dismissal method is unavailable for the current alarm."
+        }
         store.setActive(store.active().filter { it != id })
         store.clearRinging(id)
         FaceWashAttempts(context).current()

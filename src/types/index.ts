@@ -15,6 +15,7 @@ export type Alarm = {
   ringtoneUri: string | null;
   ringtoneName: string;
   qrRequired: boolean;
+  emergencyDismissEnabled?: boolean;
   qrIds: string[];
   /** Legacy storage flag for any camera challenge. Exercise is absent for Face Wash. */
   faceWashEnabled: boolean;
