@@ -4,6 +4,10 @@
 
 Put a barcode on the coffee tin or a QR code on the bathroom mirror. When the alarm rings, walk over and scan it. Want another reason to stay up? Add a few squats, arm raises, jumping jacks, or face-washing motions.
 
+[![Download Android APK (ARM64, 64.14 MB)](https://img.shields.io/badge/Download-Android_APK_(ARM64)-306b50?style=for-the-badge&logo=android&logoColor=white)](https://github.com/HassanSardar525/Super-Alarm/releases/download/v1.0.0-preview.2/super-alarm-arm64.apk)
+
+[Release notes and install details](https://github.com/HassanSardar525/Super-Alarm/releases/tag/v1.0.0-preview.2)
+
 **[Build for Android](docs/EAS_APK_BUILD.md) · [Add a challenge with your agent](docs/ADDING_A_CHALLENGE.md) · [Contribute](CONTRIBUTING.md) · [MIT license](LICENSE)**
 
 | Set a routine | Choose a code | Learn the movement |
@@ -44,7 +48,7 @@ npm run web
 
 For the full Android experience, connect an Android device with USB debugging enabled and set up the Android SDK and JDK. Then run `npx expo run:android`. For a standalone APK without a local Android toolchain, follow the [EAS build guide](docs/EAS_APK_BUILD.md).
 
-The signed ARM64 test build at `5bff315` measured **64.17 MB**. The universal APK supports additional processor types. Expo Go with SDK 57 and the browser support foreground previews. Rebuild the Android app after native changes.
+The signed ARM64 preview APK is **64.14 MB**. The universal APK supports additional processor types. Expo Go with SDK 57 and the browser support foreground previews. Rebuild the Android app after native changes.
 
 ## Build your own challenge
 
